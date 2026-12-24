@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>@yield('title', 'Control Center') — Valtora</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Geist+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="{{ asset('css/valtora-theme.css') }}">
+</head>
+<body>
+  <div class="v-shell">
+    <aside class="v-aside" id="vAside">
+      <div class="flex items-center justify-between">
+        <a class="v-brand" href="{{ route('app.overview') }}">
+          <span class="v-brand-mark">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F8FAFC" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L21 11L12 20L3 11Z"/><circle cx="12" cy="11" r="2.3" fill="#22C7F8" stroke="none"/></svg>
+          </span>
+          <span>valtora</span>
+        </a>
+        <span class="mono" style="font-size:10px;color:var(--v-cyan)">Q4I</span>
+      </div>
+
+      <div class="v-tenant-box">
+        <div class="flex items-center justify-between">
+          <span class="mono" style="font-size:10px">Active Workspace</span>
+          <span class="v-badge {{ $activeTenant->status === 'live' ? 'live' : 'sandbox' }}" style="padding:2px 7px;font-size:10px">
+            <i class="pulse-dot"></i> {{ strtoupper($activeTenant->status) }}
+          </span>
+        </div>
+        <form method="POST" action="{{ route('app.tenant.switch') }}">
+          @csrf
+          <select name="tenant_id" onchange="this.form.submit()" aria-label="Switch Workspace">
+            @foreach($allTenants as $t)
+              <option value="{{ $t->id }}" {{ $t->id === $activeTenant->id ? 'selected' : '' }}>
+                {{ $t->name }} ({{ strtoupper($t->status) }})
+              </option>
+            @endforeach
+          </select>
+        </form>
+      </div>
+
+      <nav class="v-nav">
+        <a href="{{ route('app.overview') }}" class="{{ request()->routeIs('app.overview') ? 'active' : '' }}">
+          <svg viewBox="0 0 24 24"><path d="M3 12l9-9 9 9"/><path d="M5 10v10h14V10"/></svg>
+          <span>Overview</span>
+        </a>
+        <a href="{{ route('app.leads') }}" class="{{ request()->routeIs('app.leads') ? 'active' : '' }}">
+          <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-4 3-6 7-6s7 2 7 6"/><path d="M17 11h5m-2.5-2.5v5"/></svg>
+          <span>Leads &amp; Approvals</span>
+          @if($navPendingApprovals > 0)
+            <em class="warn">{{ $navPendingApprovals }}</em>
+          @else
+            <em>{{ $navLeadCount }}</em>
+          @endif
+        </a>
+        <a href="{{ route('app.inbox') }}" class="{{ request()->routeIs('app.inbox') ? 'active' : '' }}">
+          <svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>
+          <span>WhatsApp Closer</span>
+          @if($navEscalatedCount > 0)
+            <em class="danger">{{ $navEscalatedCount }}</em>
+          @endif
+        </a>
+        <a href="{{ route('app.brain') }}" class="{{ request()->routeIs('app.brain') ? 'active' : '' }}">
+          <svg viewBox="0 0 24 24"><path d="M12 3a7 7 0 0 0-7 7c0 2.5 1.3 4.6 3.2 5.9V19h7.6v-3.1A7 7 0 0 0 12 3z"/><path d="M9 22h6"/></svg>
+          <span>Product Brain</span>
+        </a>
+        <a href="{{ route('app.webhooks') }}" class="{{ request()->routeIs('app.webhooks') ? 'active' : '' }}">
+          <svg viewBox="0 0 24 24"><path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0zM12 17v5"/></svg>
+          <span>Webhooks &amp; Widget</span>
+        </a>
+        <a href="{{ route('app.settings') }}" class="{{ request()->routeIs('app.settings') ? 'active' : '' }}">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>
+          <span>Workspaces &amp; API</span>
+        </a>
+      </nav>
+
+      <div class="v-aside-foot">
+        <div class="flex items-center justify-between mb-2">
+          <span class="mono" style="font-size:10px">AI Engine</span>
+          <span class="v-badge {{ $activeTenant->isGeminiLive() ? 'live' : 'ai' }}" style="padding:2px 7px;font-size:10px">
+            {{ $activeTenant->isGeminiLive() ? 'Gemini Live' : 'Sandbox Brain' }}
+          </span>
+        </div>
+        <div style="font-size:12px;color:var(--v-mute);margin-bottom:8px">
+          Model: <code style="color:var(--v-cyan)">{{ $activeTenant->ai_model_fast }}</code><br>
+          WABA: <strong style="color:{{ $activeTenant->isWhatsAppLive() ? 'var(--v-success)' : 'var(--v-warning)' }}">
+            {{ $activeTenant->isWhatsAppLive() ? 'Connected' : 'Simulated Mode' }}
+          </strong>
+        </div>
+        <form method="POST" action="{{ route('logout') }}">
+          @csrf
+          <button type="submit" class="v-btn ghost xs" style="width:100%">Sign Out</button>
+        </form>
+      </div>
+    </aside>
+
+    <div class="v-main">
+      <header class="v-topbar">
+        <div class="flex items-center gap-3">
+          <button class="v-menu-btn" type="button" onclick="Valtora.toggleSidebar()" aria-label="Menu">☰</button>
+          <div>
+            <h1>@yield('heading', 'Overview')</h1>
+            <div class="text-mute" style="font-size:12.5px">@yield('subheading', $activeTenant->name . ' · ' . $activeTenant->product_url)</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <a class="v-btn ghost sm" href="{{ $activeTenant->product_url }}" target="_blank" rel="noopener">Visit Site ↗</a>
+          <a class="v-btn ghost sm" href="{{ route('landing') }}" target="_blank">Public Page</a>
+          @yield('topbar_actions')
+        </div>
+      </header>
+
+      <main class="v-content">
+        @if(session('status'))
+          <div class="v-alert">✓ {{ session('status') }}</div>
+        @endif
+        @if($errors->any())
+          <div class="v-alert error">⚠ {{ $errors->first() }}</div>
+        @endif
+
+        @yield('content')
+      </main>
+    </div>
+  </div>
+
+  <script src="{{ asset('js/valtora.js') }}"></script>
+  @stack('scripts')
+</body>
+</html>

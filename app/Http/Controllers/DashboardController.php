@@ -1,0 +1,684 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Http\Controllers\Concerns\ResolvesActiveTenant;
+use App\Models\ApprovalItem;
+use App\Models\Conversation;
+use App\Models\Lead;
+use App\Models\Message;
+use App\Models\Tenant;
+use App\Services\CloserOrchestratorService;
+use App\Services\GeminiAgentService;
+use App\Services\WebhookProcessorService;
+use App\Services\WhatsAppCloudService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+class DashboardController extends Controller
+{
+    use ResolvesActiveTenant;
+
+    public function switchTenant(Request $request)
+    {
+        $validated = $request->validate([
+            'tenant_id' => ['required', 'integer', 'exists:tenants,id'],
+        ]);
+
+        $tenant = Tenant::findOrFail($validated['tenant_id']);
+        $request->session()->put('valtora_active_tenant_id', $tenant->id);
+
+        return back()->with('status', "Switched workspace to {$tenant->name}.");
+    }
+
+    public function overview(Request $request)
+    {
+        $shell = $this->sharedShellData($request);
+        $tenant = $shell['activeTenant'];
+
+        $totalRevenue = (float) $tenant->revenueAttributions()->sum('amount');
+        $totalFees = (float) $tenant->revenueAttributions()->sum('platform_fee');
+        $activeClosings = $tenant->conversations()->whereIn('status', ['ai_active', 'escalated'])->count();
+        $pendingApprovals = $tenant->approvalItems()->where('status', 'pending')->with('lead')->latest()->take(5)->get();
+        $totalLeads = $tenant->leads()->count();
+        $paidLeads = $tenant->leads()->where('stage', 'paid')->count();
+        $conversionRate = $totalLeads > 0 ? round(($paidLeads / $totalLeads) * 100, 1) : 0;
+
+        // 7-day chart series
+        $chartLabels = [];
+        $chartRevenue = [];
+        $chartMessages = [];
+        for ($i = 6; $i >= 0; $i--) {
+            $day = Carbon::today()->subDays($i);
+            $chartLabels[] = $day->format('D');
+            $chartRevenue[] = (float) $tenant->revenueAttributions()
+                ->whereDate('occurred_at', $day)
+                ->sum('amount');
+            $chartMessages[] = (int) $tenant->messages()
+                ->whereDate('created_at', $day)
+                ->count();
+        }
+
+        $recentWebhooks = $tenant->webhookEvents()->latest()->take(5)->get();
+        $recentLeads = $tenant->leads()->latest()->take(5)->get();
+
+        return view('app.overview', array_merge($shell, compact(
+            'totalRevenue',
+            'totalFees',
+            'activeClosings',
+            'pendingApprovals',
+            'totalLeads',
+            'paidLeads',
+            'conversionRate',
+            'chartLabels',
+            'chartRevenue',
+            'chartMessages',
+            'recentWebhooks',
+            'recentLeads'
+        )));
+    }
+
+    public function leads(Request $request)
+    {
+        $shell = $this->sharedShellData($request);
+        $tenant = $shell['activeTenant'];
+
+        $stage = $request->query('stage');
+        $grade = $request->query('grade');
+        $search = trim((string) $request->query('q', ''));
+        $tab = $request->query('tab', 'leads');
+
+        $query = $tenant->leads()->latest();
+        if ($stage && $stage !== 'all') {
+            $query->where('stage', $stage);
+        }
+        if ($grade && $grade !== 'all') {
+            $query->where('ai_grade', $grade);
+        }
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('business_name', 'like', "%{$search}%")
+                    ->orWhere('phone', 'like', "%{$search}%")
+                    ->orWhere('social_handle', 'like', "%{$search}%")
+                    ->orWhere('city', 'like', "%{$search}%");
+            });
+        }
+
+        $leads = $query->get();
+        $approvals = $tenant->approvalItems()->with('lead')->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")->latest()->get();
+        $sentToday = $tenant->approvalItems()->where('status', 'approved')->whereDate('approved_at', today())->count();
+
+        return view('app.leads', array_merge($shell, compact('leads', 'approvals', 'stage', 'grade', 'search', 'tab', 'sentToday')));
+    }
+
+    public function storeLead(Request $request, GeminiAgentService $gemini, WhatsAppCloudService $whatsapp)
+    {
+        $tenant = $this->activeTenant($request);
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'business_name' => ['nullable', 'string', 'max:180'],
+            'phone' => ['nullable', 'string', 'max:40'],
+            'email' => ['nullable', 'email', 'max:180'],
+            'social_handle' => ['nullable', 'string', 'max:120'],
+            'city' => ['nullable', 'string', 'max:100'],
+            'source' => ['nullable', 'string', 'max:40'],
+            'auto_score' => ['nullable', 'boolean'],
+        ]);
+
+        $lead = Lead::create([
+            'tenant_id' => $tenant->id,
+            'name' => $data['name'],
+            'business_name' => $data['business_name'] ?? null,
+            'phone' => $data['phone'] ?? null,
+            'email' => $data['email'] ?? null,
+            'social_handle' => $data['social_handle'] ?? null,
+            'city' => $data['city'] ?? 'Lagos',
+            'source' => $data['source'] ?? 'manual',
+            'stage' => 'discovered',
+            'attribution_ref' => ($data['source'] ?? 'manual') . '_' . now()->format('Md'),
+        ]);
+
+        if ($request->boolean('auto_score', true)) {
+            $result = $gemini->scoreAndDraftLead($tenant, $lead);
+            $handoffUrl = $whatsapp->buildHandoffUrl($tenant, $result['wa_prefill_text']);
+            $lead->update([
+                'ai_grade' => $result['grade'],
+                'ai_score' => $result['score'],
+                'ai_reasoning' => $result['reasoning'],
+                'draft_pitch' => $result['draft_pitch'],
+                'wa_handoff_url' => $handoffUrl,
+                'stage' => 'approval_pending',
+            ]);
+
+            ApprovalItem::create([
+                'tenant_id' => $tenant->id,
+                'lead_id' => $lead->id,
+                'type' => 'outbound_pitch',
+                'channel' => filled($lead->social_handle) ? 'instagram_dm' : 'whatsapp',
+                'title' => "Outbound Pitch: {$lead->business_name}",
+                'draft_content' => $result['draft_pitch'] . "\n\nWhatsApp Handoff: {$handoffUrl}",
+                'status' => 'pending',
+            ]);
+        }
+
+        return redirect()->route('app.leads')->with('status', "Added {$lead->name} to {$tenant->name} pipeline.");
+    }
+
+    public function importLeadsCsv(Request $request)
+    {
+        $tenant = $this->activeTenant($request);
+        $request->validate([
+            'csv_file' => ['required', 'file', 'mimes:csv,txt', 'max:2048'],
+        ]);
+
+        $handle = fopen($request->file('csv_file')->getRealPath(), 'r');
+        $header = fgetcsv($handle);
+        $count = 0;
+
+        while (($row = fgetcsv($handle)) !== false && $count < 100) {
+            if (empty(array_filter($row))) {
+                continue;
+            }
+            $mapped = [];
+            if (is_array($header) && count($header) === count($row)) {
+                $mapped = array_combine(array_map(fn ($h) => strtolower(trim((string) $h)), $header), $row);
+            }
+            $name = trim($mapped['name'] ?? $row[0] ?? 'Imported Lead');
+            Lead::create([
+                'tenant_id' => $tenant->id,
+                'name' => $name,
+                'business_name' => trim($mapped['business_name'] ?? $mapped['business'] ?? ($row[1] ?? $name)),
+                'phone' => trim($mapped['phone'] ?? ($row[2] ?? '')) ?: null,
+                'social_handle' => trim($mapped['social_handle'] ?? $mapped['handle'] ?? ($row[3] ?? '')) ?: null,
+                'city' => trim($mapped['city'] ?? ($row[4] ?? 'Lagos')),
+                'source' => 'csv_import',
+                'stage' => 'discovered',
+                'attribution_ref' => 'csv_batch_' . now()->format('Ymd'),
+            ]);
+            $count++;
+        }
+        fclose($handle);
+
+        return redirect()->route('app.leads')->with('status', "Imported {$count} leads from CSV.");
+    }
+
+    public function scoreLead(Request $request, Lead $lead, GeminiAgentService $gemini, WhatsAppCloudService $whatsapp)
+    {
+        $tenant = $this->activeTenant($request);
+        abort_if($lead->tenant_id !== $tenant->id, 404);
+
+        $result = $gemini->scoreAndDraftLead($tenant, $lead);
+        $handoffUrl = $whatsapp->buildHandoffUrl($tenant, $result['wa_prefill_text']);
+
+        $lead->update([
+            'ai_grade' => $result['grade'],
+            'ai_score' => $result['score'],
+            'ai_reasoning' => $result['reasoning'],
+            'draft_pitch' => $result['draft_pitch'],
+            'wa_handoff_url' => $handoffUrl,
+            'stage' => in_array($lead->stage, ['paid', 'onboarded', 'conversing'], true) ? $lead->stage : 'approval_pending',
+        ]);
+
+        ApprovalItem::create([
+            'tenant_id' => $tenant->id,
+            'lead_id' => $lead->id,
+            'type' => 'outbound_pitch',
+            'channel' => filled($lead->social_handle) ? 'instagram_dm' : 'whatsapp',
+            'title' => "AI Pitch ({$result['grade']} · {$result['score']}): " . ($lead->business_name ?: $lead->name),
+            'draft_content' => $result['draft_pitch'] . "\n\nWhatsApp Handoff: {$handoffUrl}",
+            'status' => 'pending',
+        ]);
+
+        $modeLabel = $result['sandbox_mode'] ? 'Sandbox Brain' : $result['model'];
+
+        return back()->with('status', "Scored {$lead->name} as Grade {$result['grade']} ({$result['score']}/100) via {$modeLabel} and queued pitch for approval.");
+    }
+
+    public function runDiscoveryBatch(Request $request, GeminiAgentService $gemini, WhatsAppCloudService $whatsapp)
+    {
+        $tenant = $this->activeTenant($request);
+        $samples = $tenant->slug === 'eventio'
+            ? [
+                ['name' => 'Kunle Adewale', 'business_name' => 'Island Rooftop Sundowner', 'phone' => '+234809' . rand(1000000, 9999999), 'social_handle' => '@islandsundowner', 'city' => 'Lagos', 'source' => 'instagram_signal'],
+                ['name' => 'Ngozi Obi', 'business_name' => 'Enugu Creators Fest', 'phone' => '+234803' . rand(1000000, 9999999), 'social_handle' => '@enugucreators', 'city' => 'Enugu', 'source' => 'x_signal'],
+            ]
+            : [
+                ['name' => 'Hauwa Musa', 'business_name' => 'Arewa Modest Wear', 'phone' => '+234806' . rand(1000000, 9999999), 'social_handle' => '@arewamodestwear', 'city' => 'Abuja', 'source' => 'instagram_signal'],
+                ['name' => 'Segun Peters', 'business_name' => 'Gidi Watch Hub', 'phone' => '+234814' . rand(1000000, 9999999), 'social_handle' => '@gidiwatchhub', 'city' => 'Lagos', 'source' => 'tiktok_signal'],
+            ];
+
+        foreach ($samples as $sample) {
+            $lead = Lead::create(array_merge($sample, [
+                'tenant_id' => $tenant->id,
+                'stage' => 'discovered',
+                'attribution_ref' => 'signal_hunter_' . now()->format('Md'),
+            ]));
+
+            $result = $gemini->scoreAndDraftLead($tenant, $lead);
+            $handoffUrl = $whatsapp->buildHandoffUrl($tenant, $result['wa_prefill_text']);
+
+            $lead->update([
+                'ai_grade' => $result['grade'],
+                'ai_score' => $result['score'],
+                'ai_reasoning' => $result['reasoning'],
+                'draft_pitch' => $result['draft_pitch'],
+                'wa_handoff_url' => $handoffUrl,
+                'stage' => 'approval_pending',
+            ]);
+
+            ApprovalItem::create([
+                'tenant_id' => $tenant->id,
+                'lead_id' => $lead->id,
+                'type' => 'outbound_pitch',
+                'channel' => 'instagram_dm',
+                'title' => "Signal Discovery: {$lead->business_name} ({$lead->city})",
+                'draft_content' => $result['draft_pitch'] . "\n\nWhatsApp Handoff: {$handoffUrl}",
+                'status' => 'pending',
+            ]);
+        }
+
+        return redirect()->route('app.leads', ['tab' => 'approvals'])
+            ->with('status', 'Signal Hunter discovered 2 fresh Nigerian leads, scored them with AI, and queued personalized pitches for approval.');
+    }
+
+    public function handleApproval(Request $request, ApprovalItem $approval, WhatsAppCloudService $whatsapp)
+    {
+        $tenant = $this->activeTenant($request);
+        abort_if($approval->tenant_id !== $tenant->id, 404);
+
+        $data = $request->validate([
+            'action' => ['required', 'in:approve,reject'],
+            'draft_content' => ['nullable', 'string'],
+        ]);
+
+        if (!empty($data['draft_content'])) {
+            $approval->draft_content = $data['draft_content'];
+        }
+
+        if ($data['action'] === 'reject') {
+            $approval->update([
+                'status' => 'rejected',
+                'approved_by' => auth()->id(),
+                'approved_at' => now(),
+            ]);
+
+            return back()->with('status', "Rejected: {$approval->title}");
+        }
+
+        $sentToday = $tenant->approvalItems()->where('status', 'approved')->whereDate('approved_at', today())->count();
+        if ($sentToday >= $tenant->daily_outbound_cap) {
+            return back()->withErrors([
+                'cap' => "Daily outbound cap ({$tenant->daily_outbound_cap}/day) reached for {$tenant->name}. Increase cap in Settings or wait until tomorrow.",
+            ]);
+        }
+
+        $deliveryNote = 'Queued & logged';
+        if ($approval->lead && $approval->channel === 'whatsapp' && $approval->lead->phone) {
+            $send = $whatsapp->sendTextMessage($tenant, $approval->lead->phone, $approval->draft_content);
+            $deliveryNote = $send['simulated'] ? 'Simulated WhatsApp send (no live WABA token yet)' : ($send['ok'] ? 'Sent via WhatsApp Cloud API' : 'WhatsApp send failed — check logs');
+
+            $conv = Conversation::firstOrCreate(
+                ['tenant_id' => $tenant->id, 'lead_id' => $approval->lead->id, 'channel' => 'whatsapp'],
+                ['status' => 'ai_active', 'external_thread_id' => $approval->lead->phone, 'last_message_at' => now()]
+            );
+
+            Message::create([
+                'conversation_id' => $conv->id,
+                'tenant_id' => $tenant->id,
+                'direction' => 'outbound',
+                'sender_type' => 'human_rep',
+                'body' => $approval->draft_content,
+                'delivery_status' => $send['status'],
+                'external_message_id' => $send['external_message_id'],
+            ]);
+            $conv->update(['last_message_at' => now()]);
+            $approval->lead->update(['last_contacted_at' => now(), 'stage' => $approval->lead->stage === 'paid' ? 'paid' : 'conversing']);
+        }
+
+        $approval->update([
+            'status' => 'approved',
+            'approved_by' => auth()->id(),
+            'approved_at' => now(),
+        ]);
+
+        return back()->with('status', "Approved: {$approval->title} ({$deliveryNote}).");
+    }
+
+    public function inbox(Request $request)
+    {
+        $shell = $this->sharedShellData($request);
+        $tenant = $shell['activeTenant'];
+
+        $conversations = $tenant->conversations()
+            ->with(['lead', 'messages'])
+            ->orderByDesc('last_message_at')
+            ->get();
+
+        $activeId = (int) $request->query('conversation', $conversations->first()?->id ?? 0);
+        $activeConversation = $conversations->firstWhere('id', $activeId) ?? $conversations->first();
+
+        return view('app.inbox', array_merge($shell, compact('conversations', 'activeConversation')));
+    }
+
+    public function simulateInbound(Request $request, CloserOrchestratorService $orchestrator)
+    {
+        $tenant = $this->activeTenant($request);
+        $data = $request->validate([
+            'conversation_id' => ['nullable', 'integer'],
+            'prospect_name' => ['nullable', 'string', 'max:150'],
+            'prospect_phone' => ['nullable', 'string', 'max:40'],
+            'message' => ['required', 'string', 'max:1500'],
+            'media_type' => ['nullable', 'in:none,image,audio'],
+        ]);
+
+        $conversation = null;
+        $lead = null;
+        if (!empty($data['conversation_id'])) {
+            $conversation = Conversation::where('tenant_id', $tenant->id)->find($data['conversation_id']);
+            $lead = $conversation?->lead;
+        }
+
+        $media = ($data['media_type'] ?? 'none') !== 'none'
+            ? ['type' => $data['media_type'], 'caption' => $data['message']]
+            : null;
+
+        $result = $orchestrator->handleInbound(
+            tenant: $tenant,
+            channel: $conversation?->channel ?? 'whatsapp',
+            body: $data['message'],
+            phone: $lead?->phone ?? ($data['prospect_phone'] ?: '+234809' . rand(1000000, 9999999)),
+            name: $lead?->name ?? ($data['prospect_name'] ?: 'Lagos Test Prospect'),
+            existingLead: $lead,
+            existingConversation: $conversation,
+            media: $media,
+            sendViaWhatsApp: false
+        );
+
+        $statusMsg = $result['ai_skipped']
+            ? 'Inbound message recorded. AI autopilot is paused because human takeover is active.'
+            : 'Simulated inbound WhatsApp message & generated AI Closer reply.';
+
+        return redirect()->route('app.inbox', ['conversation' => $result['conversation']->id])
+            ->with('status', $statusMsg);
+    }
+
+    public function sendHumanReply(Request $request, Conversation $conversation, WhatsAppCloudService $whatsapp)
+    {
+        $tenant = $this->activeTenant($request);
+        abort_if($conversation->tenant_id !== $tenant->id, 404);
+
+        $data = $request->validate([
+            'body' => ['required', 'string', 'max:2000'],
+        ]);
+
+        $status = 'simulated';
+        $extId = null;
+        if ($conversation->channel === 'whatsapp' && $conversation->lead?->phone) {
+            $send = $whatsapp->sendTextMessage($tenant, $conversation->lead->phone, $data['body']);
+            $status = $send['status'];
+            $extId = $send['external_message_id'];
+        }
+
+        Message::create([
+            'conversation_id' => $conversation->id,
+            'tenant_id' => $tenant->id,
+            'direction' => 'outbound',
+            'sender_type' => 'human_rep',
+            'body' => $data['body'],
+            'delivery_status' => $status,
+            'external_message_id' => $extId,
+        ]);
+
+        $conversation->update([
+            'status' => 'human_takeover',
+            'last_message_at' => now(),
+        ]);
+        $conversation->lead?->update(['autopilot_enabled' => false, 'last_contacted_at' => now()]);
+
+        return redirect()->route('app.inbox', ['conversation' => $conversation->id])
+            ->with('status', 'Human reply sent. Conversation is now in Human Takeover mode.');
+    }
+
+    public function toggleAutopilot(Request $request, Conversation $conversation)
+    {
+        $tenant = $this->activeTenant($request);
+        abort_if($conversation->tenant_id !== $tenant->id, 404);
+
+        $enableAi = $conversation->status !== 'ai_active';
+        $conversation->update(['status' => $enableAi ? 'ai_active' : 'human_takeover']);
+        $conversation->lead?->update([
+            'autopilot_enabled' => $enableAi,
+            'escalated_to_human' => !$enableAi ? $conversation->lead->escalated_to_human : false,
+        ]);
+
+        return redirect()->route('app.inbox', ['conversation' => $conversation->id])
+            ->with('status', $enableAi ? 'AI Autopilot resumed for this conversation.' : 'Conversation switched to Human Takeover.');
+    }
+
+    public function brain(Request $request)
+    {
+        $shell = $this->sharedShellData($request);
+
+        return view('app.brain', $shell);
+    }
+
+    public function updateBrain(Request $request)
+    {
+        $tenant = $this->activeTenant($request);
+        $data = $request->validate([
+            'positioning' => ['required', 'string', 'max:1000'],
+            'pricing' => ['required', 'string', 'max:1000'],
+            'offer_hook' => ['required', 'string', 'max:600'],
+            'icp' => ['required', 'string', 'max:1000'],
+            'tone' => ['required', 'string', 'max:600'],
+            'onboarding_url' => ['required', 'url', 'max:255'],
+            'action_api_url' => ['nullable', 'string', 'max:255'],
+            'payout_terms' => ['nullable', 'string', 'max:600'],
+            'objections_json' => ['nullable', 'string'],
+        ]);
+
+        $objections = $tenant->product_brain['objections'] ?? [];
+        if (!empty($data['objections_json'])) {
+            $decoded = json_decode($data['objections_json'], true);
+            if (is_array($decoded)) {
+                $objections = $decoded;
+            }
+        }
+
+        $tenant->update([
+            'product_brain' => [
+                'positioning' => $data['positioning'],
+                'pricing' => $data['pricing'],
+                'offer_hook' => $data['offer_hook'],
+                'icp' => $data['icp'],
+                'tone' => $data['tone'],
+                'onboarding_url' => $data['onboarding_url'],
+                'action_api_url' => $data['action_api_url'] ?? '',
+                'payout_terms' => $data['payout_terms'] ?? '',
+                'objections' => $objections,
+            ],
+        ]);
+
+        return back()->with('status', "Updated Product Brain & Closer Playbook for {$tenant->name}.");
+    }
+
+    public function webhooks(Request $request)
+    {
+        $shell = $this->sharedShellData($request);
+        $tenant = $shell['activeTenant'];
+
+        $events = $tenant->webhookEvents()->latest()->take(25)->get();
+        $revenues = $tenant->revenueAttributions()->with('lead')->latest('occurred_at')->take(10)->get();
+
+        return view('app.webhooks', array_merge($shell, compact('events', 'revenues')));
+    }
+
+    public function rotateWebhookSecret(Request $request)
+    {
+        $tenant = $this->activeTenant($request);
+        $tenant->update(['webhook_secret' => 'whsec_' . Str::slug($tenant->slug, '_') . '_' . Str::random(32)]);
+
+        return back()->with('status', 'Webhook HMAC secret rotated. Update your Laravel app .env when ready.');
+    }
+
+    public function simulateWebhook(Request $request, WebhookProcessorService $processor)
+    {
+        $tenant = $this->activeTenant($request);
+        $preset = $request->validate([
+            'event_type' => ['required', 'string'],
+        ])['event_type'];
+
+        $orderId = 'SIM-' . rand(10000, 99999);
+        $payload = match ($preset) {
+            'store.created_empty' => [
+                'event_id' => 'evt_' . Str::random(10),
+                'event_type' => 'store.created',
+                'occurred_at' => now()->toIso8601String(),
+                'tenant' => $tenant->slug,
+                'attribution_ref' => 'ig_lagos_sim',
+                'user' => ['external_id' => 'sim_u_901', 'name' => 'Adaeze Nwankwo', 'phone' => '+2348095559901', 'email' => 'adaeze@simstore.ng'],
+                'data' => ['store_id' => 'str_901', 'business_name' => 'Adaeze Closet', 'products_count' => 0, 'store_url' => 'https://pay.q4iltd.com/shop/adaeze-closet'],
+            ],
+            'event.draft_created' => [
+                'event_id' => 'evt_' . Str::random(10),
+                'event_type' => 'event.draft_created',
+                'occurred_at' => now()->toIso8601String(),
+                'tenant' => $tenant->slug,
+                'attribution_ref' => 'ev_ig_sim',
+                'user' => ['external_id' => 'sim_o_701', 'name' => 'Tunde Bakare', 'phone' => '+2348025557701', 'email' => 'tunde@islandvibes.ng'],
+                'data' => ['event_id' => 'ev_701', 'title' => 'Victoria Island Boat Party', 'city' => 'Lagos', 'missing_steps' => ['ticket_tiers', 'payout_bank']],
+            ],
+            'order.abandoned' => [
+                'event_id' => 'evt_' . Str::random(10),
+                'event_type' => 'order.abandoned',
+                'occurred_at' => now()->toIso8601String(),
+                'tenant' => $tenant->slug,
+                'attribution_ref' => 'wa_cart_sim',
+                'user' => ['external_id' => 'sim_b_401', 'name' => 'Bola Akintola', 'phone' => '+2348125554401'],
+                'data' => ['amount' => 38500, 'checkout_url' => $tenant->product_url],
+            ],
+            'order.paid' => [
+                'event_id' => 'evt_' . Str::random(10),
+                'event_type' => $tenant->slug === 'eventio' ? 'ticket.order_paid' : 'order.paid',
+                'occurred_at' => now()->toIso8601String(),
+                'tenant' => $tenant->slug,
+                'attribution_ref' => 'wa_inbound_sim',
+                'user' => ['external_id' => 'sim_p_501', 'name' => 'Yusuf Ibrahim', 'phone' => '+2348035555501', 'email' => 'yusuf@kicksng.com'],
+                'data' => ['order_id' => $orderId, 'amount' => 125000, 'platform_fee' => $tenant->slug === 'eventio' ? 6250 : 1875, 'currency' => 'NGN', 'business_name' => 'Yusuf Sneaker Lab'],
+            ],
+            default => [
+                'event_id' => 'evt_' . Str::random(10),
+                'event_type' => 'payout.completed',
+                'occurred_at' => now()->toIso8601String(),
+                'tenant' => $tenant->slug,
+                'user' => ['external_id' => 'sim_m_601', 'name' => 'Nneka Eze', 'phone' => '+2348055556601'],
+                'data' => ['amount' => 84000, 'currency' => 'NGN'],
+            ],
+        };
+
+        $result = $processor->process($tenant, $payload, 'sim_' . Str::uuid());
+
+        return back()->with('status', "Simulated {$payload['event_type']}: {$result['action_taken']}");
+    }
+
+    public function settings(Request $request)
+    {
+        $shell = $this->sharedShellData($request);
+
+        return view('app.settings', $shell);
+    }
+
+    public function updateSettings(Request $request)
+    {
+        $tenant = $this->activeTenant($request);
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'product_url' => ['required', 'url', 'max:255'],
+            'status' => ['required', 'in:live,sandbox,paused'],
+            'currency' => ['required', 'string', 'max:10'],
+            'daily_outbound_cap' => ['required', 'integer', 'min:1', 'max:1000'],
+            'ai_model_fast' => ['required', 'string', 'max:64'],
+            'ai_model_reasoning' => ['required', 'string', 'max:64'],
+            'gemini_api_key' => ['nullable', 'string', 'max:255'],
+            'whatsapp_phone_number_id' => ['nullable', 'string', 'max:64'],
+            'whatsapp_waba_id' => ['nullable', 'string', 'max:64'],
+            'whatsapp_display_number' => ['nullable', 'string', 'max:32'],
+            'whatsapp_verify_token' => ['nullable', 'string', 'max:128'],
+            'whatsapp_access_token' => ['nullable', 'string', 'max:1000'],
+            'external_crm_id' => ['nullable', 'string', 'max:100'],
+            'monthly_price_ngn' => ['nullable', 'numeric', 'min:0'],
+        ]);
+
+        $updates = [
+            'name' => $data['name'],
+            'product_url' => $data['product_url'],
+            'status' => $data['status'],
+            'currency' => strtoupper($data['currency']),
+            'daily_outbound_cap' => $data['daily_outbound_cap'],
+            'ai_model_fast' => $data['ai_model_fast'],
+            'ai_model_reasoning' => $data['ai_model_reasoning'],
+            'whatsapp_phone_number_id' => $data['whatsapp_phone_number_id'],
+            'whatsapp_waba_id' => $data['whatsapp_waba_id'],
+            'whatsapp_display_number' => $data['whatsapp_display_number'],
+            'whatsapp_verify_token' => $data['whatsapp_verify_token'],
+            'external_crm_id' => $data['external_crm_id'],
+            'monthly_price_ngn' => $data['monthly_price_ngn'] ?? 0,
+        ];
+
+        if (filled($data['gemini_api_key'] ?? null)) {
+            $updates['gemini_api_key'] = $data['gemini_api_key'];
+        }
+        if (filled($data['whatsapp_access_token'] ?? null)) {
+            $updates['whatsapp_access_token'] = $data['whatsapp_access_token'];
+        }
+
+        $tenant->update($updates);
+
+        return back()->with('status', "Saved workspace & API settings for {$tenant->name}.");
+    }
+
+    public function storeTenant(Request $request)
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'slug' => ['nullable', 'string', 'max:100', 'unique:tenants,slug'],
+            'product_url' => ['required', 'url', 'max:255'],
+            'monthly_price_ngn' => ['nullable', 'numeric', 'min:0'],
+            'external_crm_id' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $slug = Str::slug(($data['slug'] ?? null) ?: $data['name']);
+        if (Tenant::where('slug', $slug)->exists()) {
+            $slug .= '-' . rand(10, 99);
+        }
+
+        $tenant = Tenant::create([
+            'name' => $data['name'],
+            'slug' => $slug,
+            'product_url' => $data['product_url'],
+            'status' => 'sandbox',
+            'currency' => 'NGN',
+            'monthly_price_ngn' => $data['monthly_price_ngn'] ?? 75000,
+            'external_crm_id' => $data['external_crm_id'] ?? null,
+            'webhook_secret' => 'whsec_' . Str::random(32),
+            'whatsapp_verify_token' => 'valtora_verify_' . Str::random(12),
+            'daily_outbound_cap' => 40,
+            'product_brain' => [
+                'positioning' => "Growth & autonomous WhatsApp sales closer workspace for {$data['name']}.",
+                'pricing' => 'Configure pricing, fees, and settlement rules in Product Brain.',
+                'offer_hook' => 'Instant personalized preview and WhatsApp-first closing.',
+                'icp' => 'Nigerian & West African SMEs and digital buyers.',
+                'tone' => 'Helpful, crisp, conversion-focused.',
+                'onboarding_url' => $data['product_url'],
+                'objections' => [],
+            ],
+        ]);
+
+        $request->session()->put('valtora_active_tenant_id', $tenant->id);
+
+        return redirect()->route('app.brain')->with('status', "Created workspace {$tenant->name} ({$tenant->slug}). Complete its Product Brain below!");
+    }
+}

@@ -1,0 +1,1151 @@
+<!DOCTYPE html>
+<html lang="en">
+  
+<!-- Mirrored from faton.works/html/valtora/demos/kora/index.html by HTTrack Website Copier/3.x [XR&CO'2014], Thu, 24 Dec 2026 05:06:43 GMT -->
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Crect x='9' y='9' width='22' height='22' rx='6' fill='%23141416'/%3E%3Crect x='3' y='3' width='22' height='22' rx='6' fill='%23FF461E'/%3E%3C/svg%3E">
+    <title>
+    Kora Agents — Valtora
+    </title>
+    <meta name="description" content="Dark AI agent platform with a live agent stage and bento.">
+    <link rel="preconnect" href="https://fonts.googleapis.com/">
+    <link rel="preconnect" href="https://fonts.gstatic.com/" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&amp;family=Instrument+Serif:ital@0;1&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="../../assets/css/kit.css">
+    <link rel="stylesheet" href="tokens.css">
+  </head>
+  <body>
+    <svg id="sprite" width="0" height="0" style="position:absolute"><defs>
+      <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0zM12 17v5"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></symbol>
+      <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-3"/></symbol>
+      <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-4 3-6 7-6s7 2 7 6M17 5a3 3 0 0 1 0 6M22 20c0-3-2-5-4-5.5"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v9H4z"/></symbol>
+      <symbol id="i-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    
+    </defs></svg>
+    <nav>
+      <div class="pill" id="pill">
+        <a class="logo" href="#top"><b-m class="bm ts-brand-bespoke" role="img" aria-label="Kora">
+        <svg class="ts-bm-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2L21 11L12 20L3 11Z"/><circle cx="12" cy="11" r="2.5" fill="currentColor"/><line x1="12" y1="2" x2="12" y2="8.5"/><line x1="12" y1="13.5" x2="12" y2="20"/><line x1="3" y1="11" x2="9.5" y2="11"/><line x1="14.5" y1="11" x2="21" y2="11"/></svg>
+        <b-t class="ts-bm-name">kora</b-t></b-m></a><a class="l" href="#how">How it works</a><a class="l" href="#agents">Agents</a><a class="l" href="#try">Try it</a><a class="l" href="#price">Pricing</a><a class="btn" href="#cta">Start free <span class="ar">→</span></a>
+      </div>
+    </nav>
+    <header class="hero" id="top">
+      <canvas id="fx"></canvas>
+      <div class="w">
+        <div class="eyebrow">
+          <b>New</b>Agents can now use any browser tab
+        </div>
+        <h1 id="h1">
+        </h1>
+        <p class="sub">
+        Kora is a team of AI agents that read your tools, plan the work and finish it. You describe the outcome once. They handle the rest.
+        </p>
+        <div class="cmd">
+          <span class="mono" style="color:var(--ac)">Ask</span>
+          <div class="t" id="typed">
+          </div>
+          <a class="btn" href="#cta" data-mag>Run it <span class="ar">→</span></a>
+        </div>
+        <div class="chips" id="chips">
+        </div>
+      </div>
+      <div class="scrollhint mono">
+        Scroll
+      </div>
+    </header>
+    <div class="mq">
+      <div id="mq">
+      </div>
+    </div>
+    <section class="shotw">
+      <div class="w">
+        <div class="shot" id="shot">
+          <div class="app">
+            <aside>
+              <div class="logo" style="margin:0 0 18px">
+                <b-m class="bm ts-brand-bespoke" role="img" aria-label="Kora">
+                <svg class="ts-bm-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2L21 11L12 20L3 11Z"/><circle cx="12" cy="11" r="2.5" fill="currentColor"/><line x1="12" y1="2" x2="12" y2="8.5"/><line x1="12" y1="13.5" x2="12" y2="20"/><line x1="3" y1="11" x2="9.5" y2="11"/><line x1="14.5" y1="11" x2="21" y2="11"/></svg>
+                <b-t class="ts-bm-name">kora</b-t></b-m>
+              </div>
+              <a class="on">
+              <svg class="ic "><use href="#i-home"/></svg>
+              Overview</a><a>
+              <svg class="ic "><use href="#i-play"/></svg>
+              Runs <em>12</em></a><a>
+              <svg class="ic "><use href="#i-layers"/></svg>
+              Agents</a><a>
+              <svg class="ic "><use href="#i-plug"/></svg>
+              Integrations</a><a>
+              <svg class="ic "><use href="#i-shield"/></svg>
+              Approvals <em class="ac">2</em></a><a>
+              <svg class="ic "><use href="#i-chart"/></svg>
+              Reports</a><a>
+              <svg class="ic "><use href="#i-cog"/></svg>
+              Settings</a>
+              <div class="side-card">
+                <span class="mono">This week</span><b>38 h saved</b>
+                <div class="mini">
+                  <i style="width:76%"></i>
+                </div>
+              </div>
+            </aside>
+            <main>
+              <div class="top">
+                <div>
+                  <span class="mono">Monday, 9:00</span>
+                  <h4>
+                  Good morning, Maya
+                  </h4>
+                </div>
+                <div class="srch">
+                  <svg class="ic "><use href="#i-search"/></svg>
+                  Search runs, agents, people <kbd>⌘K</kbd>
+                </div>
+              </div>
+              <div class="kp">
+                <div>
+                  <span>Runs today</span><b data-c="148" data-d="0">0</b><em>▲ 12%</em>
+                </div>
+                <div>
+                  <span>Hours saved</span><b data-c="38.5" data-d="1">0</b><em>▲ 9%</em>
+                </div>
+                <div>
+                  <span>Success rate</span><b data-c="99.2" data-d="1">0</b><em>▲ 0.4</em>
+                </div>
+              </div>
+              <div class="two">
+                <div class="card">
+                  <div class="chd">
+                    <b>Runs this week</b><span class="tag">Live</span>
+                  </div>
+                  <canvas id="cv1"></canvas>
+                </div>
+                <div class="card">
+                  <div class="chd">
+                    <b>Needs you</b><span class="tag ac">2</span>
+                  </div>
+                  <div class="row" id="rowA">
+                    <div class="av" style="--g:#D2FF3F,#6BD6A0">
+                      N
+                    </div>
+                    <div>
+                      <b>Send 17 nudges</b><span>Sales agent · waiting</span>
+                    </div>
+                    <button class="ap">Approve</button>
+                  </div>
+                  <div class="row" id="rowB">
+                    <div class="av" style="--g:#9BB8FF,#C59BFF">
+                      F
+                    </div>
+                    <div>
+                      <b>Refund $2,150</b><span>Finance agent · waiting</span>
+                    </div>
+                    <button class="ap">Approve</button>
+                  </div>
+                  <div class="row">
+                    <div class="av" style="--g:#FFB36B,#FF7A7A">
+                      S
+                    </div>
+                    <div>
+                      <b>Weekly digest</b><span>Research agent</span>
+                    </div>
+                    <span class="tag">Done</span>
+                  </div>
+                </div>
+              </div>
+              <div class="card tbl">
+                <div class="chd">
+                  <b>Recent runs</b><span class="mono">Last 24 hours</span>
+                </div>
+                <div class="tr">
+                  <span>Chase unpaid invoices</span><span class="mono">Finance</span><span class="st2 run"><i></i>Running</span>
+                  <div class="mini">
+                    <i style="width:68%" class="grow"></i>
+                  </div>
+                </div>
+                <div class="tr">
+                  <span>Summarize support themes</span><span class="mono">Support</span><span class="st2 ok">Done</span>
+                  <div class="mini">
+                    <i style="width:100%"></i>
+                  </div>
+                </div>
+                <div class="tr">
+                  <span>Onboard Lena Fischer</span><span class="mono">Ops</span><span class="st2 ok">Done</span>
+                  <div class="mini">
+                    <i style="width:100%"></i>
+                  </div>
+                </div>
+              </div>
+            </main>
+          </div>
+          <div class="fl f1">
+            <svg class="ic "><use href="#i-shield"/></svg>
+            <div>
+              <b>Approved by Maya</b><span>Refund $2,150 · just now</span>
+            </div>
+          </div>
+          <div class="fl f2">
+            <svg class="ic "><use href="#i-bolt"/></svg>
+            <div>
+              <b>17 nudges sent</b><span>Sales agent · 44s</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="story" id="how">
+      <div class="stick">
+        <div class="w">
+          <div class="steps" id="steps" style="--p:0">
+            <div class="bar">
+              <i></i>
+            </div>
+            <div class="st on">
+              <span class="mono">01 · Brief</span>
+              <h3>
+              Say what you want <span class="it">done.</span>
+              </h3>
+              <p>
+              One sentence in plain language. Kora asks only the questions it cannot answer by looking at your tools.
+              </p>
+            </div>
+            <div class="st">
+              <span class="mono">02 · Plan</span>
+              <h3>
+              It maps the <span class="it">route.</span>
+              </h3>
+              <p>
+              Agents split the job, pick the right apps and show you the plan before touching anything.
+              </p>
+            </div>
+            <div class="st">
+              <span class="mono">03 · Run</span>
+              <h3>
+              Work happens in <span class="it">parallel.</span>
+              </h3>
+              <p>
+              Every action is logged and reversible. Anything risky waits for your approval.
+              </p>
+            </div>
+            <div class="st">
+              <span class="mono">04 · Deliver</span>
+              <h3>
+              You get the <span class="it">result.</span>
+              </h3>
+              <p>
+              A finished report, a sent campaign, a closed ticket queue. With a receipt for every step.
+              </p>
+            </div>
+          </div>
+          <div class="stage" id="stage">
+            <div class="pn on">
+              <div class="bub me">
+                Every Monday, find stalled deals over $10k and send each owner a nudge with next steps.
+              </div>
+              <div class="bub" style="margin-top:14px">
+                Got it. I will read the CRM, check last activity and draft nudges in each owner's voice. Anything else?
+              </div>
+              <div class="bub" style="margin-top:14px;max-width:60%">
+                <span class="mono">Suggested</span><br>Also post a summary in #sales
+              </div>
+            </div>
+            <div class="pn">
+              <div class="nodes">
+                <svg viewBox="0 0 100 100" preserveAspectRatio="none"><path style="--i:1" d="M22 24 C 38 24, 36 50, 52 50"/><path style="--i:2" d="M22 74 C 38 74, 36 50, 52 50"/><path style="--i:3" d="M52 50 C 68 50, 64 28, 80 28"/><path style="--i:4" d="M52 50 C 68 50, 64 74, 80 74"/></svg>
+                <div class="nd" style="--i:0;left:22%;top:24%">
+                  <i></i>Read CRM deals
+                </div>
+                <div class="nd" style="--i:1;left:22%;top:74%">
+                  <i></i>Check Slack activity
+                </div>
+                <div class="nd" style="--i:2;left:52%;top:50%">
+                  <i></i>Score stalled deals
+                </div>
+                <div class="nd" style="--i:3;left:80%;top:28%">
+                  <i></i>Draft nudges
+                </div>
+                <div class="nd" style="--i:4;left:80%;top:74%">
+                  <i></i>Post summary
+                </div>
+              </div>
+            </div>
+            <div class="pn">
+              <div class="log">
+                <div style="--i:0">
+                  <b>09:00:01</b> crm.read · 1,284 deals
+                </div>
+                <div style="--i:1">
+                  <b>09:00:04</b> filter · 17 stalled over $10k
+                </div>
+                <div style="--i:2">
+                  <b>09:00:09</b> draft · Maya, “Northwind renewal”
+                </div>
+                <div style="--i:3">
+                  <b>09:00:11</b> draft · Jonas, “Atlas expansion”
+                </div>
+                <div style="--i:4">
+                  <b>09:00:15</b> approval · waiting on you (2)
+                </div>
+                <div style="--i:5">
+                  <b>09:00:42</b> send · 17 messages delivered
+                </div>
+                <div style="--i:6">
+                  <b>09:00:44</b> slack.post · #sales summary
+                </div>
+              </div>
+            </div>
+            <div class="pn">
+              <div class="bub">
+                Done. 17 owners were nudged and a summary is in #sales.
+              </div>
+              <div class="res">
+                <div>
+                  <strong>17</strong><span>deals revived</span>
+                </div>
+                <div>
+                  <strong>$412k</strong><span>pipeline in play</span>
+                </div>
+                <div>
+                  <strong>44s</strong><span>total runtime</span>
+                </div>
+                <div>
+                  <strong>0</strong><span>manual steps</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="hs" id="agents">
+      <div class="stick">
+        <div class="w hd">
+          <div class="sh" style="margin:0">
+            <h2>
+            Agents for <span class="it" style="color:var(--ac)">every</span> desk.
+            </h2>
+            <p>
+            Start with a ready-made agent or describe your own. Each one connects to the tools your team already uses.
+            </p>
+          </div>
+        </div>
+        <div class="track" id="track">
+          <div class="ag">
+            <div>
+              <span class="num">01</span>
+              <h3>
+              Sales
+              </h3>
+              <p>
+              Keeps pipeline moving and writes follow-ups in your voice.
+              </p>
+            </div>
+            <div class="ui">
+              <div>
+                <b>Northwind renewal</b><em>Nudged</em>
+              </div>
+              <div>
+                Atlas expansion<em>Drafted</em>
+              </div>
+              <div>
+                Kestrel trial<span>Waiting</span>
+              </div>
+            </div>
+          </div>
+          <div class="ag">
+            <div>
+              <span class="num">02</span>
+              <h3>
+              Support
+              </h3>
+              <p>
+              Answers from your docs, hands over with full context.
+              </p>
+            </div>
+            <div class="ui">
+              <div>
+                <b>Refund request</b><em>Solved · 8s</em>
+              </div>
+              <div>
+                Login issue<em>Solved · 5s</em>
+              </div>
+              <div>
+                Billing dispute<span>To Sam</span>
+              </div>
+            </div>
+          </div>
+          <div class="ag">
+            <div>
+              <span class="num">03</span>
+              <h3>
+              Finance
+              </h3>
+              <p>
+              Chases invoices and reconciles every Friday.
+              </p>
+            </div>
+            <div class="ui">
+              <div>
+                <b>Invoice 1042</b><em>Paid</em>
+              </div>
+              <div>
+                Invoice 1041<em>Reminded</em>
+              </div>
+              <div>
+                Q3 close<span>92% matched</span>
+              </div>
+            </div>
+          </div>
+          <div class="ag">
+            <div>
+              <span class="num">04</span>
+              <h3>
+              Research
+              </h3>
+              <p>
+              Reads the web and your files, then cites every claim.
+              </p>
+            </div>
+            <div class="ui">
+              <div>
+                <b>Competitor scan</b><em>14 sources</em>
+              </div>
+              <div>
+                Pricing changes<em>3 found</em>
+              </div>
+              <div>
+                Brief<span>Ready</span>
+              </div>
+            </div>
+          </div>
+          <div class="ag">
+            <div>
+              <span class="num">05</span>
+              <h3>
+              Ops
+              </h3>
+              <p>
+              Onboards hires, rotates access, files the paperwork.
+              </p>
+            </div>
+            <div class="ui">
+              <div>
+                <b>New hire: Lena</b><em>Day 1 ready</em>
+              </div>
+              <div>
+                Access review<em>Done</em>
+              </div>
+              <div>
+                Laptop<span>Shipping</span>
+              </div>
+            </div>
+          </div>
+          <div class="ag">
+            <div>
+              <span class="num">06</span>
+              <h3>
+              Yours
+              </h3>
+              <p>
+              Describe a job once and it becomes an agent.
+              </p>
+            </div>
+            <div class="ui">
+              <div>
+                <b>Weekly founder digest</b><em>Live</em>
+              </div>
+              <div>
+                Runs<span>Mondays 8am</span>
+              </div>
+              <div>
+                Last run<em>Success</em>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="pad" id="power">
+      <div class="w">
+        <div class="sh rv">
+          <h2>
+          Built for <span class="it" style="color:var(--ac)">trust,</span> not magic tricks.
+          </h2>
+          <p>
+          Every agent works inside the limits you set. Click around, these are real controls.
+          </p>
+        </div>
+        <div class="bento">
+          <div class="bc c3 rv">
+            <div class="bh">
+              <svg class="ic "><use href="#i-shield"/></svg>
+              <b>Approvals</b>
+            </div>
+            <p>
+            Decide what runs alone and what waits for a human.
+            </p>
+            <div class="sw" data-on="1">
+              <span>Send email to customers</span><i></i>
+            </div>
+            <div class="sw">
+              <span>Issue refunds over $200</span><i></i>
+            </div>
+            <div class="sw" data-on="1">
+              <span>Update CRM fields</span><i></i>
+            </div>
+            <div class="sw">
+              <span>Delete records</span><i></i>
+            </div>
+          </div>
+          <div class="bc c3 rv" style="--d:.1s">
+            <div class="bh">
+              <svg class="ic "><use href="#i-plug"/></svg>
+              <b>400+ integrations</b>
+            </div>
+            <p>
+            Connect the tools your team already lives in.
+            </p>
+            <div class="ig" id="ig">
+            </div>
+          </div>
+          <div class="bc c2 rv">
+            <div class="bh">
+              <svg class="ic "><use href="#i-chat"/></svg>
+              <b>Learns your voice</b>
+            </div>
+            <p>
+            Drafts that sound like you, not like a bot.
+            </p>
+            <div class="vc">
+              <span>Warm</span><span>Direct</span><span>No jargon</span><span class="on">British spelling</span><span>Short sentences</span><span class="on">Sign off: Cheers</span>
+            </div>
+          </div>
+          <div class="bc c2 rv" style="--d:.1s">
+            <div class="bh">
+              <svg class="ic "><use href="#i-clock"/></svg>
+              <b>Runs on schedule</b>
+            </div>
+            <p>
+            Every Monday at 9. Every invoice on the 30th.
+            </p>
+            <div class="heat" id="heat">
+            </div>
+          </div>
+          <div class="bc c2 rv" style="--d:.2s">
+            <div class="bh">
+              <svg class="ic "><use href="#i-file"/></svg>
+              <b>Audit log</b>
+            </div>
+            <p>
+            Every action, with who and why.
+            </p>
+            <div class="logv">
+              <div>
+                <span><b>09:00:01</b> crm.read 1,284 deals</span><span><b>09:00:09</b> draft Northwind renewal</span><span><b>09:00:15</b> approval by Maya</span><span><b>09:00:42</b> send 17 emails</span><span><b>09:00:44</b> slack.post #sales</span><span><b>09:01:02</b> invoice.remind 1042</span><span><b>09:01:20</b> report.save Q3</span>
+                <span><b>09:00:01</b> crm.read 1,284 deals</span><span><b>09:00:09</b> draft Northwind renewal</span><span><b>09:00:15</b> approval by Maya</span><span><b>09:00:42</b> send 17 emails</span><span><b>09:00:44</b> slack.post #sales</span><span><b>09:01:02</b> invoice.remind 1042</span><span><b>09:01:20</b> report.save Q3</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="pad" id="try" style="padding-top:0">
+      <div class="w">
+        <div class="sh rv">
+          <h2>
+          Pick a job. <span class="it" style="color:var(--ac)">Watch</span> it run.
+          </h2>
+          <p>
+          This is a simulation of a real run. Choose a prompt and see how agents work through it.
+          </p>
+        </div>
+        <div class="try rv">
+          <div class="pl" id="pl">
+            <button class="on" data-k="0"><span class="mono">Sales</span>Nudge stalled deals</button><button data-k="1"><span class="mono">Finance</span>Chase unpaid invoices</button><button data-k="2"><span class="mono">Support</span>Summarize this week</button><button data-k="3"><span class="mono">Ops</span>Onboard a new hire</button>
+          </div>
+          <div class="term">
+            <div class="tb">
+              <i></i><i></i><i></i><span class="mono" id="tt">sales-agent</span><button class="rep" id="rep">
+              <svg class="ic "><use href="#i-play"/></svg>
+              Replay</button>
+            </div>
+            <div class="tl" id="tl">
+            </div>
+            <div class="tres" id="tres">
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="pad" id="ba" style="padding-top:0">
+      <div class="w">
+        <div class="sh rv">
+          <h2>
+          Monday, 9am. <span class="it" style="color:var(--ac)">Before</span> and after.
+          </h2>
+          <p>
+          Drag the handle. Same team, same week, very different morning.
+          </p>
+        </div>
+        <div class="ba rv" id="bax" style="--x:50%">
+          <div class="lay after">
+            <div class="lh">
+              <span class="tag ac">With Kora</span>
+            </div>
+            <div class="clean">
+              <div class="cl">
+                <i>
+                <svg class="ic "><use href="#i-check"/></svg>
+                </i>Pipeline reviewed, 17 owners nudged
+              </div>
+              <div class="cl">
+                <i>
+                <svg class="ic "><use href="#i-check"/></svg>
+                </i>7 overdue invoices chased, $18.2k recovered
+              </div>
+              <div class="cl">
+                <i>
+                <svg class="ic "><use href="#i-check"/></svg>
+                </i>Support themes posted to #cx
+              </div>
+              <div class="cl">
+                <i>
+                <svg class="ic "><use href="#i-check"/></svg>
+                </i>Lena onboarded, laptop on the way
+              </div>
+              <div class="cl big2">
+                Your morning: coffee.
+              </div>
+            </div>
+          </div>
+          <div class="lay before">
+            <div class="lh">
+              <span class="tag">Without</span>
+            </div>
+            <div class="mess">
+              <span class="m1">47 unread</span><span class="m2">Invoice 1042 overdue</span><span class="m3">Reply to Jonas?</span><span class="m4">Who owns Atlas?</span><span class="m5">Weekly report due</span><span class="m6">New hire: laptop??</span><span class="m7">Refund request ×9</span><span class="m8">Update the CRM</span><span class="m9">Meeting in 5</span><span class="m10">Where is the file?</span><span class="m11">Q3 close</span>
+            </div>
+          </div>
+          <div class="hdl">
+            <span></span><i>&#8596;</i>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="pad" id="calc" style="padding-top:0">
+      <div class="w">
+        <div class="calc rv">
+          <div>
+            <span class="mono">Do the math</span>
+            <h2 style="font-size:clamp(40px,5.6vw,88px);margin:16px 0 28px">
+            What would you do with <span class="it" style="color:var(--ac)">11 extra hours</span> a week?
+            </h2>
+            <label>Team size <b id="v1">25</b><input type="range" id="r1" min="1" max="200" value="25"></label>
+            <label>Manual hours per person, per week <b id="v2">8</b><input type="range" id="r2" min="1" max="20" value="8"></label>
+          </div>
+          <div class="out">
+            <span class="mono">Time you get back each year</span><strong id="o1">0</strong><span class="u">hours</span>
+            <div class="sep">
+            </div>
+            <span class="mono">Worth about</span><strong id="o2" class="sm">$0</strong><small>Assumes 80% of manual work is automated, 48 working weeks, $45 an hour.</small>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="pad" style="padding-top:0;overflow:hidden">
+      <div class="w">
+        <div class="sh rv">
+          <h2>
+          Plays well with <span class="it" style="color:var(--ac)">everything.</span>
+          </h2>
+          <p>
+          Native apps, a REST API and webhooks. If it has a login, an agent can use it.
+          </p>
+        </div>
+      </div>
+      <div class="tiles">
+        <div class="tr1" id="t1">
+        </div>
+      </div>
+      <div class="tiles" style="margin-top:14px">
+        <div class="tr1 rev" id="t2">
+        </div>
+      </div>
+    </section>
+    <section class="pad">
+      <div class="w">
+        <div class="stats" id="stats">
+          <div class="rv">
+            <strong><span data-c="3.2" data-d="1">0</span><em>M</em></strong><span class="mono">tasks finished</span>
+          </div>
+          <div class="rv" style="--d:.1s">
+            <strong><span data-c="98" data-d="0">0</span><em>%</em></strong><span class="mono">approved first try</span>
+          </div>
+          <div class="rv" style="--d:.2s">
+            <strong><span data-c="400" data-d="0">0</span><em>+</em></strong><span class="mono">integrations</span>
+          </div>
+          <div class="rv" style="--d:.3s">
+            <strong><span data-c="11" data-d="0">0</span><em>h</em></strong><span class="mono">saved per week, per person</span>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="pad" style="padding-top:0">
+      <div class="w">
+        <div class="qs" id="qs">
+          <div class="on">
+            <div class="q">
+              “It feels like hiring <span class="it">six people</span> who never ask where the file is.”
+            </div>
+            <div class="qa">
+              <i></i>
+              <div>
+                <b>Maya Reed</b><br><span class="mono">COO · Fieldnote</span>
+              </div>
+            </div>
+          </div>
+          <div>
+            <div class="q">
+              “We stopped doing Monday pipeline reviews. Kora <span class="it">already did them.</span>”
+            </div>
+            <div class="qa">
+              <i></i>
+              <div>
+                <b>Jonas Keller</b><br><span class="mono">VP Sales · Northgate</span>
+              </div>
+            </div>
+          </div>
+          <div>
+            <div class="q">
+              “The approval step is the reason legal said <span class="it">yes.</span>”
+            </div>
+            <div class="qa">
+              <i></i>
+              <div>
+                <b>Priya Rao</b><br><span class="mono">General Counsel · Orbitly</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="dots" id="dots">
+          <button class="on"></button><button></button><button></button>
+        </div>
+      </div>
+    </section>
+    <section class="pad" id="sec" style="padding-top:0">
+      <div class="w">
+        <div class="secw rv">
+          <div class="shl">
+            <div class="ring">
+              <i></i><i></i><i></i>
+              <svg class="ic "><use href="#i-lock"/></svg>
+            </div>
+          </div>
+          <div>
+            <span class="mono">Security</span>
+            <h2 style="font-size:clamp(40px,5.6vw,88px);margin:16px 0 30px">
+            Your data stays <span class="it" style="color:var(--ac)">yours.</span>
+            </h2>
+            <div class="sg">
+              <div>
+                <svg class="ic "><use href="#i-shield"/></svg>
+                <b>SOC 2 Type II</b><span>Audited every year</span>
+              </div>
+              <div>
+                <svg class="ic "><use href="#i-lock"/></svg>
+                <b>Encrypted</b><span>At rest and in transit</span>
+              </div>
+              <div>
+                <svg class="ic "><use href="#i-users"/></svg>
+                <b>SSO and SCIM</b><span>Okta, Entra, Google</span>
+              </div>
+              <div>
+                <svg class="ic "><use href="#i-globe"/></svg>
+                <b>EU or US region</b><span>You choose where data lives</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="pad" id="faq" style="padding-top:0">
+      <div class="w">
+        <div class="sh rv">
+          <h2>
+          Questions, <span class="it" style="color:var(--ac)">answered.</span>
+          </h2>
+          <p>
+          Still unsure? Ask us anything and a human will reply within the hour.
+          </p>
+        </div>
+        <div class="fq rv" id="fq">
+          <div class="qi">
+            <button><span>Can an agent do something I did not allow?</span><i></i></button>
+            <div>
+              <p>
+              No. Agents only act inside the permissions you grant, and risky actions wait in an approval queue. Everything is logged.
+              </p>
+            </div>
+          </div>
+          <div class="qi">
+            <button><span>How long does setup take?</span><i></i></button>
+            <div>
+              <p>
+              Most teams run their first agent within an afternoon. Connect your tools, pick a template, and approve the plan.
+              </p>
+            </div>
+          </div>
+          <div class="qi">
+            <button><span>Do you train models on our data?</span><i></i></button>
+            <div>
+              <p>
+              Never. Your data is used only to complete your tasks and is never used to train any model.
+              </p>
+            </div>
+          </div>
+          <div class="qi">
+            <button><span>What happens if an agent gets stuck?</span><i></i></button>
+            <div>
+              <p>
+              It stops, explains where it got stuck and asks you. Nothing half-finished is left behind, and every step can be undone.
+              </p>
+            </div>
+          </div>
+          <div class="qi">
+            <button><span>Can I build my own agents?</span><i></i></button>
+            <div>
+              <p>
+              Yes. Describe the job in plain words and Kora drafts the steps, which you can edit like a checklist.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="pad" id="price" style="padding-top:0">
+      <div class="w">
+        <div class="sh rv">
+          <h2>
+          Simple, <span class="it" style="color:var(--ac)">honest</span> pricing.
+          </h2>
+          <p>
+          Pay for finished work. Cancel any time, keep your agents.
+          </p>
+        </div>
+        <div class="pr">
+          <div class="pc rv">
+            <span class="mono">Starter</span><strong>$0<small> /mo</small></strong>
+            <ul>
+              <li>
+                2 agents
+              </li>
+              <li>
+                500 actions a month
+              </li>
+              <li>
+                20 integrations
+              </li>
+            </ul>
+            <a class="btn g" href="#cta">Start free</a>
+          </div>
+          <div class="pc f rv" style="--d:.1s">
+            <span class="mono">Team</span><strong>$49<small> /seat</small></strong>
+            <ul>
+              <li>
+                Unlimited agents
+              </li>
+              <li>
+                25,000 actions a month
+              </li>
+              <li>
+                All 400 integrations
+              </li>
+              <li>
+                Approvals and audit log
+              </li>
+            </ul>
+            <a class="btn" href="#cta">Start 14-day trial</a>
+          </div>
+          <div class="pc rv" style="--d:.2s">
+            <span class="mono">Enterprise</span><strong>Custom</strong>
+            <ul>
+              <li>
+                SSO and SCIM
+              </li>
+              <li>
+                Private cloud option
+              </li>
+              <li>
+                Dedicated success lead
+              </li>
+            </ul>
+            <a class="btn g" href="#cta">Talk to us</a>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="k-sec k3-tx4" id="gallery-2">
+      <div class="k-wrap">
+        <div class="k-hd c rv">
+          <span class="k-eb">Gallery</span>
+          <h2 class="k-h2">
+          Life with <em>Kora</em>.
+          </h2>
+          <p class="k-p">
+          A look at the people and places behind the product.
+          </p>
+        </div>
+        <div class="k-mos rv">
+          <figure class="m1">
+            <img src="../../assets/img/photos/workshop-4.jpg" alt="" loading="lazy">
+            <figcaption>
+            Parallel runs
+            </figcaption>
+          </figure>
+          <figure class="m2">
+            <img src="../../assets/img/photos/devs-1.jpg" alt="" loading="lazy">
+            <figcaption>
+            Private by default
+            </figcaption>
+          </figure>
+          <figure class="m3">
+            <img src="../../assets/img/photos/devs-2.jpg" alt="" loading="lazy">
+            <figcaption>
+            400+ tools
+            </figcaption>
+          </figure>
+          <figure class="m4">
+            <img src="../../assets/img/photos/devs-3.jpg" alt="" loading="lazy">
+            <figcaption>
+            Scheduled agents
+            </figcaption>
+          </figure>
+          <figure class="m5">
+            <img src="../../assets/img/photos/team-1.jpg" alt="" loading="lazy">
+            <figcaption>
+            Evals & traces
+            </figcaption>
+          </figure>
+          <div class="k-mt m6">
+            <svg class="k-ic" aria-hidden="true"><use href="#i-star"/></svg>
+            <b>4.9</b><span>Rating</span>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="k-sec" id="story">
+      <div class="k-wrap">
+        <div class="k-story full rv" data-v="3" style="background-image:url(../../assets/img/photos/team-3.jpg)">
+          <div class="k-scrim">
+          </div>
+          <div class="k-sin">
+            <span class="k-eb" style="color:#fff">Made for people</span>
+            <h2 class="k-h2" style="color:#fff">
+            Agents that <em>show up</em>.
+            </h2>
+            <p class="k-p" style="color:rgba(255,255,255,.8)">
+            Real teams hand real work to Kora agents, and spend their time on what matters.
+            </p>
+          </div>
+          <div class="k-gl2">
+            <div>
+              <svg class="k-ic" aria-hidden="true"><use href="#i-bolt"/></svg>
+              <span>Agents that run for hours</span>
+            </div>
+            <div>
+              <svg class="k-ic" aria-hidden="true"><use href="#i-shield"/></svg>
+              <span>Approvals when it counts</span>
+            </div>
+            <div>
+              <svg class="k-ic" aria-hidden="true"><use href="#i-check"/></svg>
+              <span>Every step logged</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="k-sec" id="tour-3">
+      <div class="k-wrap">
+        <div class="k-hd rv">
+          <span class="k-eb">Product tour</span>
+          <h2 class="k-h2">
+          See how <em>Kora</em> fits your day.
+          </h2>
+          <p class="k-p">
+          Three things people tell us they notice first.
+          </p>
+        </div>
+        <div class="k-zig">
+          <div class="k-zr rv">
+            <div class="k-zm">
+              <img src="../../assets/img/photos/cowork-1.jpg" alt="" loading="lazy"><span class="k-zc">
+              <svg class="k-ic" aria-hidden="true"><use href="#i-star"/></svg>
+              <b>4.9</b><i>Rating</i></span>
+            </div>
+            <div class="k-zt">
+              <span class="k-eb">01</span>
+              <h3>
+              Connect your tools
+              </h3>
+              <p>
+              Give agents access to the apps you use.
+              </p>
+              <a class="k-zl" href="#cta">Learn more
+              <svg class="k-ic" aria-hidden="true"><use href="#i-arrow"/></svg>
+              </a>
+            </div>
+          </div>
+          <div class="k-zr r rv">
+            <div class="k-zm">
+              <img src="../../assets/img/photos/cowork-3.jpg" alt="" loading="lazy"><span class="k-zc">
+              <svg class="k-ic" aria-hidden="true"><use href="#i-users"/></svg>
+              <b>12k</b><i>Customers</i></span>
+            </div>
+            <div class="k-zt">
+              <span class="k-eb">02</span>
+              <h3>
+              Describe the job
+              </h3>
+              <p>
+              Plain language, no flowcharts.
+              </p>
+              <a class="k-zl" href="#cta">Learn more
+              <svg class="k-ic" aria-hidden="true"><use href="#i-arrow"/></svg>
+              </a>
+            </div>
+          </div>
+          <div class="k-zr rv">
+            <div class="k-zm">
+              <img src="../../assets/img/photos/workshop-2.jpg" alt="" loading="lazy"><span class="k-zc">
+              <svg class="k-ic" aria-hidden="true"><use href="#i-clock"/></svg>
+              <b>24/7</b><i>Support</i></span>
+            </div>
+            <div class="k-zt">
+              <span class="k-eb">03</span>
+              <h3>
+              Watch it work
+              </h3>
+              <p>
+              Follow every step on a live stage.
+              </p>
+              <a class="k-zl" href="#cta">Learn more
+              <svg class="k-ic" aria-hidden="true"><use href="#i-arrow"/></svg>
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <div class="k-sec k3-mq v2" style="padding:0">
+      <div class="k3-mqi">
+        <div>
+          <span class="k3-pill">
+          <svg class="k-ic" aria-hidden="true"><use href="#i-bolt"/></svg>
+          Parallel runs</span><span class="k3-pill">
+          <svg class="k-ic" aria-hidden="true"><use href="#i-lock"/></svg>
+          Private by default</span><span class="k3-pill">
+          <svg class="k-ic" aria-hidden="true"><use href="#i-plug"/></svg>
+          400+ tools</span><span class="k3-pill">
+          <svg class="k-ic" aria-hidden="true"><use href="#i-clock"/></svg>
+          Scheduled agents</span><span class="k3-pill">
+          <svg class="k-ic" aria-hidden="true"><use href="#i-chart"/></svg>
+          Evals & traces</span><span class="k3-pill">
+          <svg class="k-ic" aria-hidden="true"><use href="#i-users"/></svg>
+          Team workspaces</span><span class="k3-pill">
+          <svg class="k-ic" aria-hidden="true"><use href="#i-bolt"/></svg>
+          AI Agents</span><span class="k3-pill">
+          <svg class="k-ic" aria-hidden="true"><use href="#i-lock"/></svg>
+          Kora</span><span class="k3-pill">
+          <svg class="k-ic" aria-hidden="true"><use href="#i-bolt"/></svg>
+          Parallel runs</span><span class="k3-pill">
+          <svg class="k-ic" aria-hidden="true"><use href="#i-lock"/></svg>
+          Private by default</span><span class="k3-pill">
+          <svg class="k-ic" aria-hidden="true"><use href="#i-plug"/></svg>
+          400+ tools</span><span class="k3-pill">
+          <svg class="k-ic" aria-hidden="true"><use href="#i-clock"/></svg>
+          Scheduled agents</span><span class="k3-pill">
+          <svg class="k-ic" aria-hidden="true"><use href="#i-chart"/></svg>
+          Evals & traces</span><span class="k3-pill">
+          <svg class="k-ic" aria-hidden="true"><use href="#i-users"/></svg>
+          Team workspaces</span><span class="k3-pill">
+          <svg class="k-ic" aria-hidden="true"><use href="#i-bolt"/></svg>
+          AI Agents</span><span class="k3-pill">
+          <svg class="k-ic" aria-hidden="true"><use href="#i-lock"/></svg>
+          Kora</span>
+        </div>
+      </div>
+    </div>
+    <section class="k-sec k3-tx3" id="voice">
+      <div class="k-wrap">
+        <div class="k3-q2 rv">
+          <div class="k3-qp">
+            <img src="../../assets/img/photos/workshop-2.jpg" alt="" loading="lazy"><i class="k3-r a"></i><i class="k3-r b"></i><i class="k3-r c"></i><i class="k3-r d"></i>
+          </div>
+          <div>
+            <span class="k3-m">In their words</span>
+            <blockquote>
+              “Finally an agent platform that does not feel like a toy.”
+            </blockquote>
+            <div class="k3-qa">
+              <img src="../../assets/img/avatars/a32.jpg" alt=""><span><b>Remy Duval</b>Head of AI, Orbit</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="pad cta" id="cta" style="padding-top:20px">
+      <div class="w">
+        <h2 class="rv">
+        Let the work <span class="it">finish</span> itself.
+        </h2>
+        <div style="margin-top:50px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap" class="rv">
+          <a class="btn" href="#top" data-mag>Start free <span class="ar">→</span></a><a class="btn g" href="#how">Watch it run</a>
+        </div>
+      </div>
+    </section>
+    <footer class="k-foot k3-s3 k3-f4">
+      <div class="k-wrap">
+        <b class="k3-fb">Kora</b>
+        <p>
+        Dark AI agent platform with a live agent stage and bento.
+        </p>
+        <nav>
+          <a href="#top">Features</a><a href="#top">Pricing</a><a href="#top">Changelog</a><a href="#top">Roadmap</a><a href="#top">About</a><a href="#top">Careers</a><a href="#top">Press</a><a href="#top">Contact</a>
+        </nav>
+        <div class="k-so">
+          <a href="#top" aria-label="Chat">
+          <svg class="k-ic" aria-hidden="true"><use href="#i-chat"/></svg>
+          </a><a href="#top" aria-label="Mail">
+          <svg class="k-ic" aria-hidden="true"><use href="#i-mail"/></svg>
+          </a><a href="#top" aria-label="Web">
+          <svg class="k-ic" aria-hidden="true"><use href="#i-globe"/></svg>
+          </a>
+        </div>
+        <div class="k3-f4b">
+          © 2026 Kora · Made with care
+        </div>
+      </div>
+    </footer>
+    <script src="main.js"></script>
+    <script src="../../assets/js/kit.js"></script>
+  </body>
+
+<!-- Mirrored from faton.works/html/valtora/demos/kora/index.html by HTTrack Website Copier/3.x [XR&CO'2014], Thu, 24 Dec 2026 05:06:51 GMT -->
+</html>
