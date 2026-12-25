@@ -17,12 +17,12 @@ class WidgetController extends Controller
 
         $js = <<<JS
 (function(){
-  if (window.__valtoraWidgetLoaded) return;
-  window.__valtoraWidgetLoaded = true;
+  if (window.__q4iWidgetLoaded) return;
+  window.__q4iWidgetLoaded = true;
   const endpoint = "{$endpoint}";
   const waDefault = "{$waDefault}";
-  const sid = localStorage.getItem('valtora_sid_{$tenant->slug}') || ('w_' + Math.random().toString(36).slice(2, 12));
-  localStorage.setItem('valtora_sid_{$tenant->slug}', sid);
+  const sid = localStorage.getItem('q4i_sid_{$tenant->slug}') || ('w_' + Math.random().toString(36).slice(2, 12));
+  localStorage.setItem('q4i_sid_{$tenant->slug}', sid);
 
   const style = document.createElement('style');
   style.textContent = \`
@@ -49,7 +49,7 @@ class WidgetController extends Controller
   const panel = document.createElement('div');
   panel.className = 'vl-panel';
   panel.innerHTML = \`
-    <div class="vl-hd"><div><b>{$brand} · AI Concierge</b><span>● Online via Valtora</span></div><button type="button" id="vlClose" style="background:none;border:0;color:#F8FAFC;font-size:18px;cursor:pointer">&times;</button></div>
+    <div class="vl-hd"><div><b>{$brand} · AI Concierge</b><span>● Online via Q4I Growth</span></div><button type="button" id="vlClose" style="background:none;border:0;color:#F8FAFC;font-size:18px;cursor:pointer">&times;</button></div>
     <div class="vl-msgs" id="vlMsgs"><div class="vl-m ai">{$hook}</div></div>
     <form class="vl-ft" id="vlForm"><input id="vlInp" placeholder="Ask about pricing, setup..." required /><button type="submit">Send</button></form>
     <a class="vl-wa" id="vlWa" href="\${waDefault}" target="_blank" rel="noopener">Continue on WhatsApp →</a>

@@ -24,17 +24,29 @@ class ValtoraPhaseOneTest extends TestCase
 
     public function test_public_landing_login_and_dashboard_pages_render_with_q4i_theme(): void
     {
-        $this->get('/')->assertOk()->assertSee('valtora')->assertSee('valtora-q4i-skin.css')->assertSee('valtora-landing.js');
-        $this->get('/login')->assertOk()->assertSee('Control Center')->assertSee('valtora-fx.js');
+        $this->get('/')->assertOk()
+            ->assertSee('Q4I Growth')
+            ->assertSee('q4i-logo-white-sm.png')
+            ->assertSee('Q4I Neural Engine')
+            ->assertSee('valtora-q4i-skin.css')
+            ->assertSee('valtora-landing.js')
+            ->assertDontSee('Gemini', false)
+            ->assertDontSee('Valtora —', false);
+
+        $this->get('/login')->assertOk()
+            ->assertSee('Q4I Growth')
+            ->assertSee('q4i-logo-white.png')
+            ->assertSee('Q4I Neural Engine')
+            ->assertDontSee('Gemini', false);
 
         // Guest redirected from /app to /login
         $this->get('/app')->assertRedirect('/login');
 
         $admin = User::where('email', 'admin@q4iltd.com')->firstOrFail();
 
-        $pages = ['/app', '/app/leads', '/app/leads?tab=approvals', '/app/inbox', '/app/brain', '/app/webhooks', '/app/settings'];
+        $pages = ['/app', '/app/leads', '/app/leads?tab=approvals', '/app/inbox', '/app/activity', '/app/brain', '/app/webhooks', '/app/settings'];
         foreach ($pages as $url) {
-            $this->actingAs($admin)->get($url)->assertOk()->assertSee('valtora-theme.css');
+            $this->actingAs($admin)->get($url)->assertOk()->assertSee('q4i-logo-white-sm.png');
         }
     }
 
@@ -258,5 +270,28 @@ class ValtoraPhaseOneTest extends TestCase
         $this->withToken($token)->getJson('/api/v1/crm/tenants/lekki-fashion-co/summary')
             ->assertOk()
             ->assertJson(['ok' => true, 'external_crm_id' => 'crm_ext_889']);
+    }
+
+    public function test_founder_digest_activity_log_and_demo_reset(): void
+    {
+        $admin = User::where('email', 'admin@q4iltd.com')->firstOrFail();
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+
+        $this->actingAs($admin)->post('/app/tenant/switch', ['tenant_id' => $social->id]);
+
+        $this->actingAs($admin)->post('/app/activity/digest')->assertRedirect();
+        $this->assertDatabaseHas('agent_activities', [
+            'tenant_id' => $social->id,
+            'category' => 'digest',
+        ]);
+
+        $this->actingAs($admin)->post('/app/settings/reset-demo')->assertRedirect('/app');
+        $this->assertEquals(0, $social->leads()->count());
+        $this->assertEquals(0, $social->revenueAttributions()->count());
+        $this->assertDatabaseHas('tenants', ['id' => $social->id, 'slug' => 'social-commerce']);
+        $this->assertDatabaseHas('agent_activities', [
+            'tenant_id' => $social->id,
+            'category' => 'system',
+        ]);
     }
 }

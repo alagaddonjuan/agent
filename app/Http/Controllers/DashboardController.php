@@ -10,6 +10,7 @@ use App\Models\Message;
 use App\Models\Tenant;
 use App\Services\CloserOrchestratorService;
 use App\Services\GeminiAgentService;
+use App\Services\Q4iSenderService;
 use App\Services\WebhookProcessorService;
 use App\Services\WhatsAppCloudService;
 use Illuminate\Http\Request;
@@ -63,6 +64,24 @@ class DashboardController extends Controller
 
         $recentWebhooks = $tenant->webhookEvents()->latest()->take(5)->get();
         $recentLeads = $tenant->leads()->latest()->take(5)->get();
+        $recentActivities = $tenant->activities()->take(6)->get();
+
+        // 6-stage Conversion Funnel
+        $funnelDiscovered = $totalLeads;
+        $funnelScored = $tenant->leads()->whereNotNull('ai_grade')->count();
+        $funnelQueued = $tenant->leads()->whereIn('stage', ['approval_pending', 'conversing', 'qualified', 'onboarded', 'paid', 'escalated'])->count();
+        $funnelConversing = $tenant->leads()->whereIn('stage', ['conversing', 'qualified', 'onboarded', 'paid', 'escalated'])->count();
+        $funnelQualified = $tenant->leads()->whereIn('stage', ['qualified', 'onboarded', 'paid'])->count();
+        $funnelPaid = $paidLeads;
+
+        $funnel = [
+            ['label' => 'Discovered', 'count' => $funnelDiscovered, 'color' => '#6D5EF7'],
+            ['label' => 'Engine Scored', 'count' => $funnelScored, 'color' => '#0878F8'],
+            ['label' => 'Pitched / Queued', 'count' => $funnelQueued, 'color' => '#22C7F8'],
+            ['label' => 'WhatsApp Active', 'count' => $funnelConversing, 'color' => '#F59E0B'],
+            ['label' => 'Qualified / Live', 'count' => $funnelQualified, 'color' => '#14B8A6'],
+            ['label' => 'Paid (₦)', 'count' => $funnelPaid, 'color' => '#10B981'],
+        ];
 
         return view('app.overview', array_merge($shell, compact(
             'totalRevenue',
@@ -76,7 +95,9 @@ class DashboardController extends Controller
             'chartRevenue',
             'chartMessages',
             'recentWebhooks',
-            'recentLeads'
+            'recentLeads',
+            'recentActivities',
+            'funnel'
         )));
     }
 
@@ -232,9 +253,7 @@ class DashboardController extends Controller
             'status' => 'pending',
         ]);
 
-        $modeLabel = $result['sandbox_mode'] ? 'Sandbox Brain' : $result['model'];
-
-        return back()->with('status', "Scored {$lead->name} as Grade {$result['grade']} ({$result['score']}/100) via {$modeLabel} and queued pitch for approval.");
+        return back()->with('status', "Scored {$lead->name} as Grade {$result['grade']} ({$result['score']}/100) via Q4I Neural Engine and queued pitch for approval.");
     }
 
     public function runDiscoveryBatch(Request $request, GeminiAgentService $gemini, WhatsAppCloudService $whatsapp)
@@ -281,10 +300,10 @@ class DashboardController extends Controller
         }
 
         return redirect()->route('app.leads', ['tab' => 'approvals'])
-            ->with('status', 'Signal Hunter discovered 2 fresh Nigerian leads, scored them with AI, and queued personalized pitches for approval.');
+            ->with('status', 'Signal Hunter discovered 2 fresh Nigerian leads, scored them with Q4I Neural Engine, and queued personalized pitches for approval.');
     }
 
-    public function handleApproval(Request $request, ApprovalItem $approval, WhatsAppCloudService $whatsapp)
+    public function handleApproval(Request $request, ApprovalItem $approval, WhatsAppCloudService $whatsapp, Q4iSenderService $sender)
     {
         $tenant = $this->activeTenant($request);
         abort_if($approval->tenant_id !== $tenant->id, 404);
@@ -304,6 +323,16 @@ class DashboardController extends Controller
                 'approved_by' => auth()->id(),
                 'approved_at' => now(),
             ]);
+
+            Q4iSenderService::recordActivity(
+                tenant: $tenant,
+                category: 'approval',
+                title: "Rejected: {$approval->title}",
+                details: 'Removed from outbound queue by operator.',
+                leadId: $approval->lead_id,
+                channel: $approval->channel,
+                status: 'warning'
+            );
 
             return back()->with('status', "Rejected: {$approval->title}");
         }
@@ -336,6 +365,14 @@ class DashboardController extends Controller
             ]);
             $conv->update(['last_message_at' => now()]);
             $approval->lead->update(['last_contacted_at' => now(), 'stage' => $approval->lead->stage === 'paid' ? 'paid' : 'conversing']);
+        } elseif ($approval->lead && $approval->channel === 'sms' && $approval->lead->phone) {
+            $send = $sender->sendSms($tenant, $approval->lead->phone, $approval->draft_content);
+            $deliveryNote = $send['simulated'] ? 'Simulated Q4I Sender SMS (add API key in Settings)' : ($send['ok'] ? 'Sent via Q4I Sender SMS' : 'SMS send failed — check logs');
+            $approval->lead->update(['last_contacted_at' => now(), 'stage' => $approval->lead->stage === 'paid' ? 'paid' : 'conversing']);
+        } elseif ($approval->lead && $approval->channel === 'email' && $approval->lead->email) {
+            $send = $sender->sendEmail($approval->lead->email, $approval->title, $approval->draft_content);
+            $deliveryNote = $send['simulated'] ? 'Logged Email (configure SMTP in .env)' : ($send['ok'] ? 'Sent via Email' : 'Email send failed — check logs');
+            $approval->lead->update(['last_contacted_at' => now(), 'stage' => $approval->lead->stage === 'paid' ? 'paid' : 'conversing']);
         }
 
         $approval->update([
@@ -343,6 +380,16 @@ class DashboardController extends Controller
             'approved_by' => auth()->id(),
             'approved_at' => now(),
         ]);
+
+        Q4iSenderService::recordActivity(
+            tenant: $tenant,
+            category: 'approval',
+            title: "Approved: {$approval->title}",
+            details: $deliveryNote,
+            leadId: $approval->lead_id,
+            channel: $approval->channel,
+            status: 'success'
+        );
 
         return back()->with('status', "Approved: {$approval->title} ({$deliveryNote}).");
     }
@@ -608,6 +655,11 @@ class DashboardController extends Controller
             'whatsapp_display_number' => ['nullable', 'string', 'max:32'],
             'whatsapp_verify_token' => ['nullable', 'string', 'max:128'],
             'whatsapp_access_token' => ['nullable', 'string', 'max:1000'],
+            'sender_api_url' => ['nullable', 'url', 'max:255'],
+            'sender_api_key' => ['nullable', 'string', 'max:500'],
+            'sender_id' => ['nullable', 'string', 'max:32'],
+            'founder_alert_phone' => ['nullable', 'string', 'max:40'],
+            'founder_alert_email' => ['nullable', 'email', 'max:180'],
             'external_crm_id' => ['nullable', 'string', 'max:100'],
             'monthly_price_ngn' => ['nullable', 'numeric', 'min:0'],
         ]);
@@ -624,6 +676,10 @@ class DashboardController extends Controller
             'whatsapp_waba_id' => $data['whatsapp_waba_id'],
             'whatsapp_display_number' => $data['whatsapp_display_number'],
             'whatsapp_verify_token' => $data['whatsapp_verify_token'],
+            'sender_api_url' => $data['sender_api_url'] ?? 'https://sender.q4iltd.com/api/v1/sms/send',
+            'sender_id' => $data['sender_id'] ?? 'Q4I',
+            'founder_alert_phone' => $data['founder_alert_phone'] ?? null,
+            'founder_alert_email' => $data['founder_alert_email'] ?? null,
             'external_crm_id' => $data['external_crm_id'],
             'monthly_price_ngn' => $data['monthly_price_ngn'] ?? 0,
         ];
@@ -634,10 +690,70 @@ class DashboardController extends Controller
         if (filled($data['whatsapp_access_token'] ?? null)) {
             $updates['whatsapp_access_token'] = $data['whatsapp_access_token'];
         }
+        if (filled($data['sender_api_key'] ?? null)) {
+            $updates['sender_api_key'] = $data['sender_api_key'];
+        }
 
         $tenant->update($updates);
 
-        return back()->with('status', "Saved workspace & API settings for {$tenant->name}.");
+        return back()->with('status', "Saved workspace & gateway settings for {$tenant->name}.");
+    }
+
+    public function activity(Request $request)
+    {
+        $shell = $this->sharedShellData($request);
+        $tenant = $shell['activeTenant'];
+        $category = $request->query('category', 'all');
+
+        $query = $tenant->activities()->with('lead');
+        if ($category !== 'all') {
+            $query->where('category', $category);
+        }
+        $activities = $query->take(60)->get();
+
+        $today = now()->toDateString();
+        $todayStats = [
+            'actions' => $tenant->activities()->whereDate('created_at', $today)->count(),
+            'replies' => $tenant->activities()->where('category', 'closer')->whereDate('created_at', $today)->count(),
+            'webhooks' => $tenant->webhookEvents()->whereDate('created_at', $today)->count(),
+            'revenue' => (float) $tenant->revenueAttributions()->whereDate('occurred_at', $today)->sum('amount'),
+        ];
+
+        return view('app.activity', array_merge($shell, compact('activities', 'category', 'todayStats')));
+    }
+
+    public function sendDigest(Request $request, Q4iSenderService $sender, WhatsAppCloudService $whatsapp)
+    {
+        $tenant = $this->activeTenant($request);
+        $result = $sender->sendFounderDigest($tenant, $whatsapp);
+
+        return back()->with('status', 'Founder Progress Digest sent (' . implode(', ', $result['channels']) . ').');
+    }
+
+    public function resetDemoData(Request $request)
+    {
+        $tenant = $this->activeTenant($request);
+
+        DB::transaction(function () use ($tenant) {
+            $tenant->revenueAttributions()->delete();
+            $tenant->webhookEvents()->delete();
+            $tenant->approvalItems()->delete();
+            $tenant->messages()->delete();
+            $tenant->conversations()->delete();
+            $tenant->leads()->delete();
+            $tenant->activities()->delete();
+        });
+
+        Q4iSenderService::recordActivity(
+            tenant: $tenant,
+            category: 'system',
+            title: 'Workspace Cleared for Live Production',
+            details: 'All seeded sample leads, threads, webhooks, and sample revenue were wiped. Ready for real customer data.',
+            channel: 'system',
+            status: 'success'
+        );
+
+        return redirect()->route('app.overview')->with('status', "Cleared all demo data for {$tenant->name}. Workspace is now 100% live & clean!");
     }
 
     public function storeTenant(Request $request)

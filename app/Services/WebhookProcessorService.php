@@ -62,6 +62,17 @@ class WebhookProcessorService
 
         $event->update(['action_taken' => $actionTaken]);
 
+        Q4iSenderService::recordActivity(
+            tenant: $tenant,
+            category: in_array($eventType, ['order.paid', 'ticket.order_paid'], true) ? 'revenue' : 'webhook',
+            title: "Webhook: {$eventType}",
+            details: $actionTaken,
+            leadId: $lead->id,
+            channel: 'webhook',
+            status: 'success',
+            meta: ['attribution_ref' => $attributionRef]
+        );
+
         return [
             'duplicate' => false,
             'event' => $event->fresh(),

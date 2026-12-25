@@ -2,9 +2,10 @@
 
 return [
     'brand' => [
-        'name' => 'Valtora',
+        'name' => 'Q4I Growth',
         'tagline' => 'Autonomous Revenue & Closer OS',
         'parent' => 'Q4I Limited',
+        'engine' => 'Q4I Neural Engine',
     ],
 
     'gemini' => [

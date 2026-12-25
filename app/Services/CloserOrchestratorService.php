@@ -146,6 +146,19 @@ class CloserOrchestratorService
         $lead->update($leadUpdates);
         $conversation->update(['last_message_at' => now()]);
 
+        Q4iSenderService::recordActivity(
+            tenant: $tenant,
+            category: $ai['should_escalate'] ? 'escalation' : 'closer',
+            title: $ai['should_escalate']
+                ? "VIP Escalation: {$lead->name}"
+                : "Q4I Closer replied to {$lead->name}",
+            details: "Inbound: \"{$body}\" → Intent: {$ai['intent']}",
+            leadId: $lead->id,
+            channel: $channel,
+            status: $ai['should_escalate'] ? 'warning' : 'success',
+            meta: ['intent' => $ai['intent'], 'objection' => $ai['detected_objection']]
+        );
+
         return [
             'lead' => $lead->fresh(),
             'conversation' => $conversation->fresh(),

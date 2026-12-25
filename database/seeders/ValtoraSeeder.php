@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\AgentActivity;
 use App\Models\ApprovalItem;
 use App\Models\Conversation;
 use App\Models\Lead;
@@ -41,7 +42,9 @@ class ValtoraSeeder extends Seeder
                 'whatsapp_phone_number_id' => null,
                 'whatsapp_waba_id' => null,
                 'whatsapp_display_number' => '+2349045936806',
-                'whatsapp_verify_token' => 'valtora_verify_sc_2026',
+                'whatsapp_verify_token' => 'q4i_verify_sc_2026',
+                'sender_api_url' => 'https://sender.q4iltd.com/api/v1/sms/send',
+                'sender_id' => 'Q4I',
                 'daily_outbound_cap' => 40,
                 'ai_model_fast' => 'gemini-3.6-flash',
                 'ai_model_reasoning' => 'gemini-3.6-flash',
@@ -78,7 +81,9 @@ class ValtoraSeeder extends Seeder
                 'whatsapp_phone_number_id' => null,
                 'whatsapp_waba_id' => null,
                 'whatsapp_display_number' => '+2349040225843',
-                'whatsapp_verify_token' => 'valtora_verify_ev_2026',
+                'whatsapp_verify_token' => 'q4i_verify_ev_2026',
+                'sender_api_url' => 'https://sender.q4iltd.com/api/v1/sms/send',
+                'sender_id' => 'Q4I',
                 'daily_outbound_cap' => 30,
                 'ai_model_fast' => 'gemini-3.6-flash',
                 'ai_model_reasoning' => 'gemini-3.6-flash',
@@ -555,6 +560,52 @@ class ValtoraSeeder extends Seeder
                 'currency' => 'NGN',
                 'campaign_ref' => 'ev_lagos_fest_dec',
                 'occurred_at' => now()->subDays(1),
+            ]);
+        }
+
+        if ($social->activities()->count() === 0) {
+            AgentActivity::create([
+                'tenant_id' => $social->id,
+                'lead_id' => $scLeads['zainab@zaraglow.ng']->id,
+                'category' => 'revenue',
+                'channel' => 'webhook',
+                'title' => 'Attributed ₦220,000 order — Zara Glow Beauty',
+                'details' => 'Campaign ig_lagos_skincare_dec crossed ₦485,000 GMV; queued Q4I CRM cross-sell.',
+                'status' => 'success',
+                'created_at' => now()->subHours(2),
+            ]);
+            AgentActivity::create([
+                'tenant_id' => $social->id,
+                'lead_id' => $mlKicks->id,
+                'category' => 'closer',
+                'channel' => 'whatsapp',
+                'title' => 'Q4I Closer handled fake-alert objection',
+                'details' => 'Explained Escrow Vault + 4-digit PIN + ₦50 flat payout to Chidinma Okafor.',
+                'status' => 'success',
+                'created_at' => now()->subMinutes(18),
+            ]);
+            AgentActivity::create([
+                'tenant_id' => $social->id,
+                'lead_id' => $sadiq->id,
+                'category' => 'escalation',
+                'channel' => 'whatsapp',
+                'title' => 'VIP Escalation: Abuja Luxe Gadgets',
+                'details' => 'Requested human rep for bulk CSV import & high-volume settlement.',
+                'status' => 'warning',
+                'created_at' => now()->subMinutes(42),
+            ]);
+        }
+
+        if ($eventio->activities()->count() === 0) {
+            AgentActivity::create([
+                'tenant_id' => $eventio->id,
+                'lead_id' => $evLeads['Westend Fiesta Lagos']->id,
+                'category' => 'revenue',
+                'channel' => 'webhook',
+                'title' => 'Attributed ₦340,000 ticket sales — Westend Fiesta',
+                'details' => 'RexPay verified QR ticket orders synced cleanly.',
+                'status' => 'success',
+                'created_at' => now()->subHours(6),
             ]);
         }
     }

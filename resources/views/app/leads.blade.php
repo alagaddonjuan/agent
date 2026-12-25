@@ -81,7 +81,7 @@
             </div>
           </div>
           <div class="flex items-center justify-between flex-wrap gap-2">
-            <label class="flex items-center gap-2 text-mute" style="font-size:12.5px"><input type="checkbox" name="auto_score" value="1" checked> Auto-score &amp; queue pitch with Gemini</label>
+            <label class="flex items-center gap-2 text-mute" style="font-size:12.5px"><input type="checkbox" name="auto_score" value="1" checked> Auto-score &amp; queue pitch with Q4I Neural Engine</label>
             <button class="v-btn sm" type="submit">+ Add Lead</button>
           </div>
         </form>

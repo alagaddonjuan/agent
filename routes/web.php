@@ -50,7 +50,11 @@ Route::middleware('auth')->prefix('app')->name('app.')->group(function () {
     Route::post('/webhooks/rotate', [DashboardController::class, 'rotateWebhookSecret'])->name('webhooks.rotate');
     Route::post('/webhooks/simulate', [DashboardController::class, 'simulateWebhook'])->name('webhooks.simulate');
 
+    Route::get('/activity', [DashboardController::class, 'activity'])->name('activity');
+    Route::post('/activity/digest', [DashboardController::class, 'sendDigest'])->name('activity.digest');
+
     Route::get('/settings', [DashboardController::class, 'settings'])->name('settings');
     Route::post('/settings', [DashboardController::class, 'updateSettings'])->name('settings.update');
+    Route::post('/settings/reset-demo', [DashboardController::class, 'resetDemoData'])->name('settings.reset-demo');
     Route::post('/tenants', [DashboardController::class, 'storeTenant'])->name('tenants.store');
 });

@@ -3,7 +3,7 @@
 @section('heading')
   WhatsApp AI <span class="it">Closer</span> Inbox
 @endsection
-@section('subheading', $activeTenant->name . ' · Test Gemini objection handling live or take over VIP threads')
+@section('subheading', $activeTenant->name . ' · Test Q4I Neural objection handling live or take over VIP threads')
 
 @section('content')
   <div class="v-inbox">
@@ -59,7 +59,7 @@
             <div class="v-bub {{ $msg->direction === 'inbound' ? 'in' : ($msg->sender_type === 'ai_agent' ? 'ai' : 'rep') }}">
               <div>{{ $msg->body }}</div>
               <div class="v-bub-meta">
-                <span>{{ $msg->sender_type === 'lead' ? 'Prospect' : ($msg->sender_type === 'ai_agent' ? '✦ Valtora AI' : 'Human Rep') }}</span>
+                <span>{{ $msg->sender_type === 'lead' ? 'Prospect' : ($msg->sender_type === 'ai_agent' ? '✦ Q4I Closer' : 'Human Rep') }}</span>
                 @if(!empty($msg->ai_metadata['intent']))<span>intent: {{ $msg->ai_metadata['intent'] }}</span>@endif
                 @if($msg->delivery_status)<span>{{ $msg->delivery_status }}</span>@endif
                 <span>{{ $msg->created_at->format('H:i') }}</span>
@@ -67,7 +67,7 @@
             </div>
           @endforeach
         @else
-          <div class="text-mute" style="margin:auto;text-align:center;font-size:13.5px">Send a simulated prospect message below to test Gemini AI Closer!</div>
+          <div class="text-mute" style="margin:auto;text-align:center;font-size:13.5px">Send a simulated prospect message below to test Q4I Closer!</div>
         @endif
       </div>
 

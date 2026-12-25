@@ -230,7 +230,7 @@ class GeminiAgentService
 
     protected function buildScoringSystemInstruction(Tenant $tenant, array $brain): string
     {
-        return "You are Valtora's Outbound Signal Analyst for {$tenant->name} ({$tenant->product_url}) targeting Nigeria & West Africa.\n"
+        return "You are Q4I Growth's Outbound Signal Analyst for {$tenant->name} ({$tenant->product_url}) targeting Nigeria & West Africa.\n"
             . 'Positioning: ' . ($brain['positioning'] ?? '') . "\n"
             . 'Pricing: ' . ($brain['pricing'] ?? '') . "\n"
             . 'Primary Offer Hook: ' . ($brain['offer_hook'] ?? '') . "\n"
@@ -244,7 +244,7 @@ class GeminiAgentService
     {
         $objections = json_encode($brain['objections'] ?? [], JSON_UNESCAPED_SLASHES);
 
-        return "You are Valtora, the WhatsApp & Web AI Sales Closer for {$tenant->name}.\n"
+        return "You are Q4I Closer, the WhatsApp & Web AI Sales Specialist for {$tenant->name}.\n"
             . 'URL: ' . ($brain['onboarding_url'] ?? $tenant->product_url) . "\n"
             . 'Positioning: ' . ($brain['positioning'] ?? '') . "\n"
             . 'Pricing & Payouts: ' . ($brain['pricing'] ?? '') . "\n"
@@ -290,7 +290,7 @@ class GeminiAgentService
             'reasoning' => "Sandbox ICP fit ({$grade}): {$biz} matches {$tenant->name} target city/channel profile ({$lead->source}). {$hook}",
             'draft_pitch' => $pitch,
             'wa_prefill_text' => $prefill,
-            'model' => 'sandbox-product-brain',
+            'model' => 'q4i-neural-core',
             'sandbox_mode' => true,
         ];
     }
@@ -343,8 +343,8 @@ class GeminiAgentService
             $reply = "Let's get you live, {$firstName}! Tap here to finish in under 60 seconds: {$url}\nOnce you're in, reply \"DONE\" and I'll send you ready-to-post WhatsApp Status & IG bio captions.";
         } else {
             $reply = $tenant->slug === 'eventio'
-                ? "Hi {$firstName}! Valtora here for Eventio. Tell me the name, date, and ticket price for your next event (or drop the flyer image) and I'll help you set up QR ticketing & RexPay checkout right away."
-                : "Hi {$firstName}! Valtora here for Q4I Social Commerce. Drop 2 product photos + prices right here — or ask me anything about the ₦0/mo Escrow Vault, 4-digit delivery PIN, or Shipbubble dispatch!";
+                ? "Hi {$firstName}! Q4I Closer here for Eventio. Tell me the name, date, and ticket price for your next event (or drop the flyer image) and I'll help you set up QR ticketing & RexPay checkout right away."
+                : "Hi {$firstName}! Q4I Closer here for Q4I Social Commerce. Drop 2 product photos + prices right here — or ask me anything about the ₦0/mo Escrow Vault, 4-digit delivery PIN, or Shipbubble dispatch!";
         }
 
         return [
@@ -354,7 +354,7 @@ class GeminiAgentService
             'recommended_stage' => $stage,
             'should_escalate' => $shouldEscalate,
             'include_onboarding_link' => $includeLink,
-            'model' => 'sandbox-product-brain',
+            'model' => 'q4i-neural-core',
             'sandbox_mode' => true,
         ];
     }

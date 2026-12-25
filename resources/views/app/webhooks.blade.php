@@ -17,7 +17,7 @@
     'event_type' => 'order.paid', // or store.created, event.draft_created, order.abandoned
     'occurred_at' => now()->toIso8601String(),
     'tenant' => '{$activeTenant->slug}',
-    'attribution_ref' => session('valtora_ref'),
+    'attribution_ref' => session('q4i_ref'),
     'user' => [
         'external_id' => (string) \$user->id,
         'name' => \$user->name,

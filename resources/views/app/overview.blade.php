@@ -81,6 +81,50 @@
     </div>
   </div>
 
+  <div class="v-grid-equal mb-4">
+    <div class="v-card rv">
+      <div class="v-card-hd">
+        <h3>Live Conversion Funnel</h3>
+        <span class="v-badge cyan">6 Stages</span>
+      </div>
+      @php $maxFunnel = max(1, (int) ($funnel[0]['count'] ?? 1)); @endphp
+      <div style="display:flex;flex-direction:column;gap:11px">
+        @foreach($funnel as $step)
+          @php $pct = $maxFunnel > 0 ? round(($step['count'] / $maxFunnel) * 100) : 0; @endphp
+          <div>
+            <div class="flex items-center justify-between" style="font-size:12.5px;margin-bottom:4px">
+              <span>{{ $step['label'] }}</span>
+              <span style="font-family:var(--v-mono)"><strong>{{ $step['count'] }}</strong> <span class="text-mute">({{ $pct }}%)</span></span>
+            </div>
+            <div style="height:8px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden">
+              <div style="width:{{ max($step['count'] > 0 ? 6 : 0, $pct) }}%;height:100%;border-radius:99px;background:{{ $step['color'] }};box-shadow:0 0 12px {{ $step['color'] }}55;transition:width .7s ease"></div>
+            </div>
+          </div>
+        @endforeach
+      </div>
+    </div>
+
+    <div class="v-card rv">
+      <div class="v-card-hd">
+        <h3>Live Agent Activity</h3>
+        <a class="v-btn ghost xs" href="{{ route('app.activity') }}">Full Log →</a>
+      </div>
+      @forelse($recentActivities as $act)
+        <div style="padding:10px 0;border-bottom:1px solid rgba(209,213,219,.07);display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
+          <div>
+            <div style="font-size:13px;font-weight:600">{{ $act->title }}</div>
+            @if($act->details)
+              <div class="text-mute" style="font-size:12px">{{ Str::limit($act->details, 85) }}</div>
+            @endif
+          </div>
+          <span class="mono" style="font-size:10px;white-space:nowrap">{{ $act->created_at->diffForHumans(null, true) }}</span>
+        </div>
+      @empty
+        <p class="text-mute" style="font-size:13px">No live activity recorded yet.</p>
+      @endforelse
+    </div>
+  </div>
+
   <div class="v-grid-equal">
     <div class="v-card rv">
       <div class="v-card-hd">

@@ -14,7 +14,7 @@
   }
 
   /* 2. Infinite ecosystem marquee */
-  var logos = ['Q4I Social Commerce', 'Eventio', 'Q4I Hosting', 'Q4I CRM', 'Q4I Pay', 'RexPay', 'Shipbubble', 'WhatsApp Cloud', 'Gemini AI', '9PSB'];
+  var logos = ['Q4I Social Commerce', 'Eventio', 'Q4I Hosting', 'Q4I CRM', 'Q4I Pay', 'Q4I Sender', 'RexPay', 'Shipbubble', 'WhatsApp Cloud', '9PSB'];
   var mq = $('#mq');
   if (mq) {
     mq.innerHTML = logos.concat(logos).map(function (l) { return '<span>' + l + '</span>'; }).join('');
@@ -305,7 +305,7 @@
   /* 12. Dual counter-scrolling Q4I + West African stack tiles */
   var AP = [
     ['WhatsApp Cloud', '#10B981,#22C7F8'],
-    ['Gemini AI', '#6D5EF7,#22C7F8'],
+    ['Q4I Neural', '#6D5EF7,#22C7F8'],
     ['RexPay', '#0878F8,#22C7F8'],
     ['Shipbubble', '#F59E0B,#EF4444'],
     ['Eventio', '#6D5EF7,#0878F8'],
@@ -329,9 +329,9 @@
   /* 13. Interactive live terminal ("Pick a job. Watch it run.") */
   var JOBS = [
     ['social-commerce-closer', 'Read inbound WhatsApp voice note & text', 'Detect fake-transfer-alert objection', 'Explain Escrow Vault + 4-digit PIN + ₦50 payout', 'Attach 1-click vendor onboarding link', 'Log attributed conversion in Q4I CRM', [['2.4s', 'reply speed'], ['₦0/mo', 'barrier removed'], ['1.5%', 'escrow fee']]],
-    ['eventio-signal-hunter', 'Scan Lagos upcoming concert flyers', 'Filter events using bank screenshot RSVPs', 'Score organizers A/B/C with Gemini 3.6', 'Draft personalized wa.me preview pitch', 'Queue in HITL Approval Inbox', [['42', 'events scored'], ['14', 'Grade A leads'], ['100%', 'WABA safe']]],
+    ['eventio-signal-hunter', 'Scan Lagos upcoming concert flyers', 'Filter events using bank screenshot RSVPs', 'Score organizers A/B/C with Q4I Neural Engine', 'Draft personalized wa.me preview pitch', 'Queue in HITL Approval Inbox', [['42', 'events scored'], ['14', 'Grade A leads'], ['100%', 'WABA safe']]],
     ['webhook-recovery-agent', 'Verify HMAC-SHA256 store.created event', 'Detect products_count === 0 after 1h', 'Craft photo-to-storefront WhatsApp nudge', 'Respect tenant daily outbound cap', 'Track product.added activation', [['18s', 'trigger time'], ['3×', 'store activation'], ['0', 'spam risk']]],
-    ['crm-cross-sell-agent', 'Monitor order.paid & ticket.order_paid', 'Flag merchants crossing ₦100,000 GMV', 'Generate Q4I CRM + Hosting custom domain offer', 'Queue upsell for human approval', 'Attribute expansion MRR to Valtora', [['₦627k', 'GMV tracked'], ['+35%', 'LTV expansion'], ['24/7', 'autopilot']]]
+    ['crm-cross-sell-agent', 'Monitor order.paid & ticket.order_paid', 'Flag merchants crossing ₦100,000 GMV', 'Generate Q4I CRM + Hosting custom domain offer', 'Queue upsell for human approval', 'Attribute expansion MRR to Q4I Growth', [['₦627k', 'GMV tracked'], ['+35%', 'LTV expansion'], ['24/7', 'autopilot']]]
   ];
   var tok = 0, cur2 = 0;
   function run(k) {

@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>@yield('title', 'Control Center') — Valtora</title>
+  <title>@yield('title', 'Control Center') — Q4I Growth</title>
+  <link rel="icon" type="image/png" href="{{ asset('images/q4i-logo-color.png') }}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Geist+Mono:wght@400;500&display=swap">
@@ -14,14 +15,11 @@
 
   <div class="v-shell">
     <aside class="v-aside" id="vAside" style="background:rgba(8,12,21,.9);backdrop-filter:blur(18px)">
-      <div class="flex items-center justify-between">
-        <a class="v-brand" href="{{ route('app.overview') }}">
-          <span class="v-brand-mark">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F8FAFC" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L21 11L12 20L3 11Z"/><circle cx="12" cy="11" r="2.3" fill="#22C7F8" stroke="none"/></svg>
-          </span>
-          <span>valtora</span>
+      <div class="flex items-center justify-between" style="padding:2px 2px">
+        <a class="v-brand" href="{{ route('app.overview') }}" style="gap:9px">
+          <img src="{{ asset('images/q4i-logo-white-sm.png') }}" alt="Q4 International" style="height:26px;width:auto;display:block">
+          <span style="font-size:14px;color:var(--v-cyan);font-weight:600">Growth</span>
         </a>
-        <span class="mono" style="font-size:10px;color:var(--v-cyan)">Q4I</span>
       </div>
 
       <div class="v-tenant-box">
@@ -64,6 +62,10 @@
             <em class="danger">{{ $navEscalatedCount }}</em>
           @endif
         </a>
+        <a href="{{ route('app.activity') }}" class="{{ request()->routeIs('app.activity') ? 'active' : '' }}">
+          <svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+          <span>Live Activity</span>
+        </a>
         <a href="{{ route('app.brain') }}" class="{{ request()->routeIs('app.brain') ? 'active' : '' }}">
           <svg viewBox="0 0 24 24"><path d="M12 3a7 7 0 0 0-7 7c0 2.5 1.3 4.6 3.2 5.9V19h7.6v-3.1A7 7 0 0 0 12 3z"/><path d="M9 22h6"/></svg>
           <span>Product Brain</span>
@@ -80,15 +82,17 @@
 
       <div class="v-aside-foot">
         <div class="flex items-center justify-between mb-2">
-          <span class="mono" style="font-size:10px">AI Engine</span>
+          <span class="mono" style="font-size:10px">Q4I Neural Engine</span>
           <span class="v-badge {{ $activeTenant->isGeminiLive() ? 'live' : 'ai' }}" style="padding:2px 7px;font-size:10px">
-            <i class="pulse-dot"></i> {{ $activeTenant->isGeminiLive() ? 'Gemini Live' : 'Sandbox Brain' }}
+            <i class="pulse-dot"></i> {{ $activeTenant->isGeminiLive() ? 'Live' : 'Ready' }}
           </span>
         </div>
         <div style="font-size:12px;color:var(--v-mute);margin-bottom:8px">
-          Model: <code style="color:var(--v-cyan)">{{ $activeTenant->ai_model_fast }}</code><br>
           WABA: <strong style="color:{{ $activeTenant->isWhatsAppLive() ? 'var(--v-success)' : 'var(--v-warning)' }}">
-            {{ $activeTenant->isWhatsAppLive() ? 'Connected' : 'Simulated Mode' }}
+            {{ $activeTenant->isWhatsAppLive() ? 'Connected' : 'Simulated' }}
+          </strong><br>
+          Sender: <strong style="color:{{ $activeTenant->isSenderLive() ? 'var(--v-success)' : 'var(--v-warning)' }}">
+            {{ $activeTenant->isSenderLive() ? 'Live SMS' : 'Setup Pending' }}
           </strong>
         </div>
         <form method="POST" action="{{ route('logout') }}">

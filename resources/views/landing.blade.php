@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>Valtora — Autonomous Revenue &amp; Sales Closer OS by Q4I</title>
-  <meta name="description" content="WhatsApp-first autonomous marketing &amp; Gemini AI sales closer platform built for Q4I Limited across Nigeria &amp; West Africa.">
+  <title>Q4I Growth — Autonomous Revenue &amp; Sales Closer OS</title>
+  <link rel="icon" type="image/png" href="{{ asset('images/q4i-logo-color.png') }}">
+  <meta name="description" content="WhatsApp-first autonomous marketing &amp; AI sales closer platform built by Q4I International across Nigeria &amp; West Africa.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Instrument+Serif:ital@0;1&family=Geist+Mono:wght@400;500&display=swap">
@@ -39,11 +40,9 @@
   <!-- Floating glass pill navbar (auto-hides on scroll down) -->
   <nav>
     <div class="pill" id="pill">
-      <a class="logo" href="#top">
-        <span class="v-bm-mark">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F8FAFC" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L21 11L12 20L3 11Z"/><circle cx="12" cy="11" r="2.3" fill="#22C7F8" stroke="none"/></svg>
-        </span>
-        <span>valtora</span>
+      <a class="logo" href="#top" style="gap:9px">
+        <img src="{{ asset('images/q4i-logo-white-sm.png') }}" alt="Q4 International" style="height:26px;width:auto;display:block">
+        <span style="font-size:15px;font-weight:600;color:var(--q-cyan);letter-spacing:-.02em">Growth</span>
       </a>
       <a class="l" href="#how">How it works</a>
       <a class="l" href="#agents">Agents</a>
@@ -60,11 +59,11 @@
     <canvas id="fx"></canvas>
     <div class="w">
       <div class="eyebrow">
-        <b>Q4I × Gemini</b>WhatsApp-first sales OS for Nigeria &amp; West Africa
+        <b>Q4I Neural Engine</b>WhatsApp-first sales OS for Nigeria &amp; West Africa
       </div>
       <h1 id="h1">Turn every product into <i class="it">autonomous</i> sales.</h1>
       <p class="sub">
-        Valtora connects your Laravel products, Meta WhatsApp Cloud API, and Gemini AI to hunt high-intent leads, handle objections in real time, and attribute every Naira back to the exact campaign.
+        Q4I Growth connects your Laravel products, Meta WhatsApp Cloud API, and the Q4I Neural Engine to hunt high-intent leads, handle objections in real time, and attribute every Naira back to the exact campaign.
       </p>
       <div class="cmd">
         <span class="mono" style="color:var(--q-cyan)">Ask</span>
@@ -85,11 +84,9 @@
       <div class="shot" id="shot">
         <div class="app">
           <aside>
-            <div class="logo" style="margin:0 0 18px">
-              <span class="v-bm-mark">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#F8FAFC" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L21 11L12 20L3 11Z"/><circle cx="12" cy="11" r="2.3" fill="#22C7F8" stroke="none"/></svg>
-              </span>
-              <span>valtora</span>
+            <div class="logo" style="margin:0 0 18px;gap:8px">
+              <img src="{{ asset('images/q4i-logo-white-sm.png') }}" alt="Q4 International" style="height:22px;width:auto;display:block">
+              <span style="font-size:13px;color:var(--q-cyan);font-weight:600">Growth</span>
             </div>
             <a class="on"><svg class="ic"><use href="#i-home"/></svg>Overview</a>
             <a><svg class="ic"><use href="#i-play"/></svg>Closers <em>{{ max(2, $activeConversations) }}</em></a>
@@ -118,7 +115,7 @@
             <div class="kp">
               <div><span>Active Workspaces</span><b data-c="{{ $tenantCount }}" data-d="0">0</b><em>▲ LIVE</em></div>
               <div><span>Closer Threads</span><b data-c="{{ max(3, $activeConversations) }}" data-d="0">0</b><em>▲ 24/7 AI</em></div>
-              <div><span>Avg Reply Speed</span><b data-c="2.4" data-d="1">0</b><em>s · Gemini Flash</em></div>
+              <div><span>Avg Reply Speed</span><b data-c="2.4" data-d="1">0</b><em>s · Q4I Neural</em></div>
             </div>
             <div class="two">
               <div class="card">
@@ -188,7 +185,7 @@
           <div class="st">
             <span class="mono">03 · Close</span>
             <h3>Handle objections <span class="it">live.</span></h3>
-            <p>Gemini AI explains Escrow Vault, 4-digit delivery PIN, BVN KYC &amp; RexPay QR tickets — and escalates VIPs to humans.</p>
+            <p>Q4I Neural Engine explains Escrow Vault, 4-digit delivery PIN, BVN KYC &amp; RexPay QR tickets — and escalates VIPs to humans.</p>
           </div>
           <div class="st">
             <span class="mono">04 · Attribute</span>
@@ -207,7 +204,7 @@
               <svg viewBox="0 0 100 100" preserveAspectRatio="none"><path style="--i:1" d="M22 24 C 38 24, 36 50, 52 50"/><path style="--i:2" d="M22 74 C 38 74, 36 50, 52 50"/><path style="--i:3" d="M52 50 C 68 50, 64 28, 80 28"/><path style="--i:4" d="M52 50 C 68 50, 64 74, 80 74"/></svg>
               <div class="nd" style="--i:0;left:22%;top:24%"><i></i>IG / TikTok Signals</div>
               <div class="nd" style="--i:1;left:22%;top:74%"><i></i>Laravel Webhooks</div>
-              <div class="nd" style="--i:2;left:52%;top:50%"><i></i>Gemini 3.6 Brain</div>
+              <div class="nd" style="--i:2;left:52%;top:50%"><i></i>Q4I Neural Engine</div>
               <div class="nd" style="--i:3;left:80%;top:28%"><i></i>WhatsApp Closer</div>
               <div class="nd" style="--i:4;left:80%;top:74%"><i></i>Q4I CRM Upsell</div>
             </div>
@@ -215,10 +212,10 @@
           <div class="pn">
             <div class="log">
               <div style="--i:0"><b>09:00:01</b> signal.scan · 42 Lagos IG vendors</div>
-              <div style="--i:1"><b>09:00:04</b> gemini.score · 14 Grade A matches</div>
+              <div style="--i:1"><b>09:00:04</b> q4i.score · 14 Grade A matches</div>
               <div style="--i:2"><b>09:00:09</b> approval.queue · wa.me handoff ready</div>
               <div style="--i:3"><b>09:00:15</b> whatsapp.inbound · fake alert objection</div>
-              <div style="--i:4"><b>09:00:18</b> gemini.reply · Escrow Vault + 4-digit PIN</div>
+              <div style="--i:4"><b>09:00:18</b> q4i.reply · Escrow Vault + 4-digit PIN</div>
               <div style="--i:5"><b>09:02:40</b> webhook · order.paid ₦142,000 (RexPay)</div>
               <div style="--i:6"><b>09:02:41</b> attribution · crm cross-sell queued</div>
             </div>
@@ -313,8 +310,8 @@
           <p>Every webhook, score &amp; reply traced end-to-end.</p>
           <div class="logv">
             <div>
-              <span><b>09:00:01</b> hmac.verify social-commerce</span><span><b>09:00:04</b> gemini.score Zara Glow 94</span><span><b>09:00:09</b> approval.send Lush Hair</span><span><b>09:00:18</b> whatsapp.reply Escrow PIN</span><span><b>09:01:02</b> order.paid ₦142,000</span><span><b>09:01:05</b> crm.upsell Zara Glow</span>
-              <span><b>09:00:01</b> hmac.verify social-commerce</span><span><b>09:00:04</b> gemini.score Zara Glow 94</span><span><b>09:00:09</b> approval.send Lush Hair</span><span><b>09:00:18</b> whatsapp.reply Escrow PIN</span><span><b>09:01:02</b> order.paid ₦142,000</span><span><b>09:01:05</b> crm.upsell Zara Glow</span>
+              <span><b>09:00:01</b> hmac.verify social-commerce</span><span><b>09:00:04</b> q4i.score Zara Glow 94</span><span><b>09:00:09</b> approval.send Lush Hair</span><span><b>09:00:18</b> whatsapp.reply Escrow PIN</span><span><b>09:01:02</b> order.paid ₦142,000</span><span><b>09:01:05</b> crm.upsell Zara Glow</span>
+              <span><b>09:00:01</b> hmac.verify social-commerce</span><span><b>09:00:04</b> q4i.score Zara Glow 94</span><span><b>09:00:09</b> approval.send Lush Hair</span><span><b>09:00:18</b> whatsapp.reply Escrow PIN</span><span><b>09:01:02</b> order.paid ₦142,000</span><span><b>09:01:05</b> crm.upsell Zara Glow</span>
             </div>
           </div>
         </div>
@@ -327,7 +324,7 @@
     <div class="w">
       <div class="sh rv">
         <h2>Pick a job. <span class="it">Watch</span> it run.</h2>
-        <p>Interactive preview of how Valtora executes revenue playbooks across Q4I products.</p>
+        <p>Interactive preview of how Q4I Growth executes revenue playbooks across your products.</p>
       </div>
       <div class="try rv">
         <div class="pl" id="pl">
@@ -354,7 +351,7 @@
       </div>
       <div class="ba rv" id="bax" style="--x:50%">
         <div class="lay after">
-          <div class="lh"><span class="tag ac">With Valtora</span></div>
+          <div class="lh"><span class="tag ac">With Q4I Growth</span></div>
           <div class="clean">
             <div class="cl"><i><svg class="ic"><use href="#i-check"/></svg></i>Inbound WhatsApp objections closed in 2.4s</div>
             <div class="cl"><i><svg class="ic"><use href="#i-check"/></svg></i>Empty storefronts nudged with photo offer</div>
@@ -462,7 +459,7 @@
           <h2 style="font-size:clamp(38px,5.2vw,80px);margin:16px 0 30px">Your keys stay <span class="it">locked.</span></h2>
           <div class="sg">
             <div><svg class="ic"><use href="#i-shield"/></svg><b>HMAC-SHA256</b><span>Verified signed webhooks</span></div>
-            <div><svg class="ic"><use href="#i-lock"/></svg><b>Encrypted Vault</b><span>Gemini &amp; Meta tokens encrypted at rest</span></div>
+            <div><svg class="ic"><use href="#i-lock"/></svg><b>Encrypted Vault</b><span>Channel &amp; engine tokens encrypted at rest</span></div>
             <div><svg class="ic"><use href="#i-users"/></svg><b>Tenant Isolation</b><span>Separate data &amp; CRM ID per client</span></div>
             <div><svg class="ic"><use href="#i-globe"/></svg><b>WABA Protected</b><span>Dedicated growth number + rate caps</span></div>
           </div>
@@ -476,13 +473,13 @@
     <div class="w">
       <div class="sh rv">
         <h2>Questions, <span class="it">answered.</span></h2>
-        <p>Everything your team needs to deploy and scale Valtora across Q4I products.</p>
+        <p>Everything your team needs to deploy and scale Q4I Growth across every product.</p>
       </div>
       <div class="fq rv" id="fq">
-        <div class="qi"><button type="button"><span>Can Valtora spam or get our WhatsApp number banned?</span><i></i></button><div><p>No. Cold outbound stays in a human-in-the-loop Approval Queue with strict daily rate caps and drives prospects via wa.me links so they message you first — opening Meta’s safe 24-hour customer service window.</p></div></div>
+        <div class="qi"><button type="button"><span>Can Q4I Growth spam or get our WhatsApp number banned?</span><i></i></button><div><p>No. Cold outbound stays in a human-in-the-loop Approval Queue with strict daily rate caps and drives prospects via wa.me links so they message you first — opening Meta’s safe 24-hour customer service window.</p></div></div>
         <div class="qi"><button type="button"><span>Do we need webhooks wired before using it?</span><i></i></button><div><p>No. You can run the WhatsApp Closer Simulator, Web Concierge Widget, Signal Hunter, and Event Simulator immediately. When ready, copy the Laravel webhook snippet from /app/webhooks into Eventio and Social Commerce.</p></div></div>
-        <div class="qi"><button type="button"><span>Can Gemini handle WhatsApp voice notes and product photos?</span><i></i></button><div><p>Yes. Gemini 3.6 Flash is natively multimodal — ideal for Nigerian merchants sending product photos, event flyers, or voice notes instead of typing long forms.</p></div></div>
-        <div class="qi"><button type="button"><span>How do we resell Valtora inside crm.q4iltd.com later?</span><i></i></button><div><p>Every workspace already stores external_crm_id and monthly_price_ngn, and exposes Bearer-authenticated provisioning endpoints (/api/v1/crm/tenants) so CRM can onboard paying clients with zero rewrite.</p></div></div>
+        <div class="qi"><button type="button"><span>Can Q4I Neural Engine handle WhatsApp voice notes and product photos?</span><i></i></button><div><p>Yes. Q4I Neural Engine is natively multimodal — ideal for Nigerian merchants sending product photos, event flyers, or voice notes instead of typing long forms.</p></div></div>
+        <div class="qi"><button type="button"><span>How do we resell Q4I Growth inside crm.q4iltd.com later?</span><i></i></button><div><p>Every workspace already stores external_crm_id and monthly_price_ngn, and exposes Bearer-authenticated provisioning endpoints (/api/v1/crm/tenants) so CRM can onboard paying clients with zero rewrite.</p></div></div>
       </div>
     </div>
   </section>
@@ -502,12 +499,12 @@
         </div>
         <div class="pc f rv" style="--d:.1s">
           <span class="mono">SME Growth Agent</span><strong>₦75k<small> /mo+</small></strong>
-          <ul><li>Dedicated client workspace</li><li>Gemini AI WhatsApp Closer</li><li>Web Concierge Widget</li><li>Approval Queue &amp; ROI ledger</li></ul>
+          <ul><li>Dedicated client workspace</li><li>Q4I Neural Closer</li><li>Web Concierge Widget</li><li>Approval Queue &amp; ROI ledger</li></ul>
           <a class="btn" href="{{ route('login') }}" data-mag>Preview Dashboard →</a>
         </div>
         <div class="pc rv" style="--d:.2s">
           <span class="mono">Enterprise</span><strong>Custom</strong>
-          <ul><li>Multi-number WABA routing</li><li>Dedicated Gemini API key</li><li>Custom webhook &amp; CRM sync</li></ul>
+          <ul><li>Multi-number WABA routing</li><li>Dedicated Q4I Neural capacity</li><li>Custom webhook &amp; CRM sync</li></ul>
           <a class="btn g" href="{{ route('login') }}">Configure API</a>
         </div>
       </div>
@@ -541,7 +538,7 @@
         <div class="k-sin">
           <span class="k-eb" style="color:#fff">Built for West Africa</span>
           <h2 class="k-h2" style="color:#fff">Agents that <em>close</em>.</h2>
-          <p class="k-p" style="color:rgba(248,250,252,.82)">Real Nigerian SMEs chat, negotiate, and buy on WhatsApp. Valtora meets them right where deals happen.</p>
+          <p class="k-p" style="color:rgba(248,250,252,.82)">Real Nigerian SMEs chat, negotiate, and buy on WhatsApp. Q4I Growth meets them right where deals happen.</p>
         </div>
         <div class="k-gl2">
           <div><svg class="k-ic" aria-hidden="true"><use href="#i-bolt"/></svg><span>2.4s WhatsApp replies</span></div>
@@ -557,7 +554,7 @@
     <div class="k-wrap">
       <div class="k-hd rv">
         <span class="k-eb">Product Tour</span>
-        <h2 class="k-h2">See how <em>Valtora</em> runs daily.</h2>
+        <h2 class="k-h2">See how <em>Q4I Growth</em> runs daily.</h2>
         <p class="k-p">Three loops that compound every week across your portfolio.</p>
       </div>
       <div class="k-zig">
@@ -567,7 +564,7 @@
         </div>
         <div class="k-zr r rv">
           <div class="k-zm"><img src="{{ asset('assets/img/photos/cowork-3.jpg') }}" alt="Signal discovery" loading="lazy"><span class="k-zc"><svg class="k-ic"><use href="#i-shield"/></svg><b>100%</b><i>Capped</i></span></div>
-          <div class="k-zt"><span class="k-eb">02</span><h3>Approve &amp; pace outbound</h3><p>Review Gemini-scored leads and send personalized wa.me handoffs safely.</p><a class="k-zl" href="{{ route('login') }}">View Approval Queue <svg class="k-ic"><use href="#i-arrow"/></svg></a></div>
+          <div class="k-zt"><span class="k-eb">02</span><h3>Approve &amp; pace outbound</h3><p>Review Q4I-scored leads and send personalized wa.me handoffs safely.</p><a class="k-zl" href="{{ route('login') }}">View Approval Queue <svg class="k-ic"><use href="#i-arrow"/></svg></a></div>
         </div>
         <div class="k-zr rv">
           <div class="k-zm"><img src="{{ asset('assets/img/photos/workshop-2.jpg') }}" alt="Close on WhatsApp" loading="lazy"><span class="k-zc"><svg class="k-ic"><use href="#i-bolt"/></svg><b>24/7</b><i>Active</i></span></div>
@@ -580,13 +577,13 @@
   <div class="k-sec k3-mq v2" style="padding:0">
     <div class="k3-mqi">
       <div>
-        <span class="k3-pill"><svg class="k-ic"><use href="#i-bolt"/></svg>Gemini 3.6 Flash</span>
+        <span class="k3-pill"><svg class="k-ic"><use href="#i-bolt"/></svg>Q4I Neural Engine</span>
         <span class="k3-pill"><svg class="k-ic"><use href="#i-lock"/></svg>HMAC Webhooks</span>
         <span class="k3-pill"><svg class="k-ic"><use href="#i-chat"/></svg>WhatsApp Cloud API</span>
         <span class="k3-pill"><svg class="k-ic"><use href="#i-shield"/></svg>HITL Approvals</span>
         <span class="k3-pill"><svg class="k-ic"><use href="#i-chart"/></svg>₦ Attribution</span>
         <span class="k3-pill"><svg class="k-ic"><use href="#i-users"/></svg>Multi-Tenant AaaS</span>
-        <span class="k3-pill"><svg class="k-ic"><use href="#i-bolt"/></svg>Gemini 3.6 Flash</span>
+        <span class="k3-pill"><svg class="k-ic"><use href="#i-bolt"/></svg>Q4I Neural Engine</span>
         <span class="k3-pill"><svg class="k-ic"><use href="#i-lock"/></svg>HMAC Webhooks</span>
         <span class="k3-pill"><svg class="k-ic"><use href="#i-chat"/></svg>WhatsApp Cloud API</span>
         <span class="k3-pill"><svg class="k-ic"><use href="#i-shield"/></svg>HITL Approvals</span>
@@ -599,7 +596,7 @@
   <section class="k-sec k3-tx3" id="voice">
     <div class="k-wrap">
       <div class="k3-q2 rv">
-        <div class="k3-qp"><img src="{{ asset('assets/img/photos/workshop-2.jpg') }}" alt="Valtora" loading="lazy"><i class="k3-r a"></i><i class="k3-r b"></i><i class="k3-r c"></i><i class="k3-r d"></i></div>
+        <div class="k3-qp"><img src="{{ asset('assets/img/photos/workshop-2.jpg') }}" alt="Q4I Growth" loading="lazy"><i class="k3-r a"></i><i class="k3-r b"></i><i class="k3-r c"></i><i class="k3-r d"></i></div>
         <div>
           <span class="k3-m">Our thesis</span>
           <blockquote>“Building software got fast. Turning every website into closed sales is the real advantage.”</blockquote>
@@ -621,8 +618,10 @@
 
   <footer class="k-foot k3-s3 k3-f4">
     <div class="k-wrap">
-      <b class="k3-fb">Valtora</b>
-      <p>Q4I Autonomous Revenue &amp; WhatsApp Sales Closer OS.</p>
+      <div style="display:flex;justify-content:center;align-items:center;gap:12px;margin-bottom:14px">
+        <img src="{{ asset('images/q4i-logo-white-sm.png') }}" alt="Q4 International" style="height:40px;width:auto">
+      </div>
+      <p>Q4I Growth — Autonomous Revenue &amp; WhatsApp Sales Closer OS.</p>
       <nav>
         <a href="#how">How it works</a>
         <a href="#agents">Agents</a>
@@ -636,7 +635,7 @@
         <a href="{{ route('login') }}" aria-label="Chat"><svg class="k-ic"><use href="#i-chat"/></svg></a>
         <a href="https://q4iltd.com" target="_blank" aria-label="Web"><svg class="k-ic"><use href="#i-globe"/></svg></a>
       </div>
-      <div class="k3-f4b">© 2026 Valtora · Q4I Limited</div>
+      <div class="k3-f4b">© 2026 Q4I Growth · Q4 International Limited</div>
     </div>
   </footer>
 

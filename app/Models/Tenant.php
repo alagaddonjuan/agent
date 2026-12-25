@@ -21,6 +21,11 @@ class Tenant extends Model
         'whatsapp_display_number',
         'whatsapp_access_token',
         'whatsapp_verify_token',
+        'sender_api_url',
+        'sender_api_key',
+        'sender_id',
+        'founder_alert_phone',
+        'founder_alert_email',
         'daily_outbound_cap',
         'ai_model_fast',
         'ai_model_reasoning',
@@ -31,6 +36,7 @@ class Tenant extends Model
     protected $hidden = [
         'webhook_secret',
         'whatsapp_access_token',
+        'sender_api_key',
         'gemini_api_key',
     ];
 
@@ -40,6 +46,7 @@ class Tenant extends Model
             'monthly_price_ngn' => 'decimal:2',
             'daily_outbound_cap' => 'integer',
             'whatsapp_access_token' => 'encrypted',
+            'sender_api_key' => 'encrypted',
             'gemini_api_key' => 'encrypted',
             'product_brain' => 'array',
         ];
@@ -73,6 +80,16 @@ class Tenant extends Model
     public function revenueAttributions(): HasMany
     {
         return $this->hasMany(RevenueAttribution::class);
+    }
+
+    public function activities(): HasMany
+    {
+        return $this->hasMany(AgentActivity::class)->latest();
+    }
+
+    public function isSenderLive(): bool
+    {
+        return filled($this->sender_api_key);
     }
 
     public function effectiveGeminiKey(): ?string
