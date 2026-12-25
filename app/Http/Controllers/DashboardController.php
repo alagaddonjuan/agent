@@ -411,8 +411,16 @@ class DashboardController extends Controller
                 : ($send['ok'] ? "Sent via Africa's Talking ({$smsType} Sender ID)" : 'SMS send failed — check logs');
             $approval->lead->update(['last_contacted_at' => now(), 'stage' => $approval->lead->stage === 'paid' ? 'paid' : 'conversing']);
         } elseif ($approval->lead && $approval->channel === 'email' && $approval->lead->email) {
-            $send = $sender->sendEmail($approval->lead->email, $approval->title, $approval->draft_content);
-            $deliveryNote = $send['simulated'] ? 'Logged Email (configure MailBaby SMTP in .env)' : ($send['ok'] ? 'Sent via MailBaby SMTP' : 'Email send failed — check logs');
+            $send = $sender->sendEmail(
+                toEmail: $approval->lead->email,
+                subject: $approval->title,
+                body: $approval->draft_content,
+                tenant: $tenant,
+                waUrl: $approval->lead->wa_handoff_url,
+                eyebrow: ucwords(str_replace('_', ' ', $approval->type)),
+                headline: $approval->title
+            );
+            $deliveryNote = $send['simulated'] ? 'Logged HTML Email (configure MailBaby SMTP in .env)' : ($send['ok'] ? 'Sent branded HTML Email via MailBaby' : 'Email send failed — check logs');
             $approval->lead->update(['last_contacted_at' => now(), 'stage' => $approval->lead->stage === 'paid' ? 'paid' : 'conversing']);
         }
 
@@ -775,24 +783,75 @@ class DashboardController extends Controller
             : back()->withErrors(['sms' => $summary]);
     }
 
-    public function testEmail(Request $request, Q4iSenderService $sender)
+    public function previewEmail(Request $request, Q4iSenderService $sender, WhatsAppCloudService $whatsapp)
+    {
+        $tenant = $this->activeTenant($request);
+        $type = $request->query('type', 'outreach');
+
+        if ($type === 'digest') {
+            return view('emails.q4i-digest', $sender->buildDigestMetrics($tenant));
+        }
+
+        $sampleBody = $tenant->slug === 'eventio'
+            ? "Hi Chidi,\n\nWe saw your upcoming event in Lagos and wanted to show you a cleaner way to sell tickets without chasing fake transfer screenshots on WhatsApp.\n\nWith Eventio, every buyer receives a unique signed QR ticket automatically after RexPay confirms cleared funds. Send us your event flyer on WhatsApp and we'll spin up a live preview page in 2 minutes."
+            : "Hi Chidinma,\n\nLove what you're building with ML Kicks Lagos! Instead of replying \"DM for price\" all day and risking rejected pay-on-delivery orders, Q4I Social Commerce gives you a free WhatsApp checkout store backed by Escrow Vault.\n\nBuyers pay upfront into the locked vault, Shipbubble dispatches automatically, and funds release within 24 hours after the buyer shares their 4-digit delivery PIN.\n\nReply with 2 product photos + prices on WhatsApp and we'll build your live sample storefront in 60 seconds.";
+
+        return view('emails.q4i-outreach', [
+            'brandName' => 'Q4I Growth',
+            'workspaceName' => $tenant->name,
+            'productUrl' => $tenant->product_url,
+            'eyebrow' => 'Preview · Customer Outreach',
+            'headline' => $tenant->slug === 'eventio'
+                ? 'Stop chasing fake transfer screenshots at your gate'
+                : 'Turn your WhatsApp DMs into Escrow-protected sales',
+            'bodyText' => $sampleBody,
+            'highlightText' => $tenant->product_brain['pricing'] ?? null,
+            'ctaUrl' => $tenant->product_brain['onboarding_url'] ?? $tenant->product_url,
+            'ctaLabel' => $tenant->slug === 'eventio' ? 'Launch Your Event Page' : 'Open Free Storefront',
+            'waUrl' => $whatsapp->buildHandoffUrl($tenant, "Hi {$tenant->name}! I saw your email and want to preview a live page."),
+        ]);
+    }
+
+    public function testEmail(Request $request, Q4iSenderService $sender, WhatsAppCloudService $whatsapp)
     {
         $tenant = $this->activeTenant($request);
         $data = $request->validate([
             'email' => ['required', 'email', 'max:180'],
+            'template' => ['nullable', 'in:outreach,digest'],
         ]);
 
-        $body = "Hello from Q4I Growth ({$tenant->name})!\n\nYour MailBaby SMTP relay configuration is working cleanly.";
-        $res = $sender->sendEmail($data['email'], "Q4I Growth SMTP Test — {$tenant->name}", $body);
+        $template = $data['template'] ?? 'outreach';
+
+        if ($template === 'digest') {
+            $metrics = $sender->buildDigestMetrics($tenant);
+            $plain = "Q4I Growth Digest · {$tenant->name}\nRevenue today: ₦" . number_format($metrics['revenueToday'], 0) . "\nTotal GMV: ₦" . number_format($metrics['revenueTotal'], 0);
+            $res = $sender->sendDigestEmail($tenant, $data['email'], $metrics, $plain);
+        } else {
+            $body = $tenant->slug === 'eventio'
+                ? "Hi there,\n\nThis is a live preview of how Eventio outreach emails look inside Gmail and mobile mail apps.\n\nSend us your event flyer on WhatsApp and we'll build a live QR ticket page backed by RexPay in 2 minutes."
+                : "Hi there,\n\nThis is a live preview of how Q4I Social Commerce outreach emails look inside Gmail and mobile mail apps.\n\nBuyers pay upfront into the locked Q4I Escrow Vault, Shipbubble dispatches automatically, and funds release 24h after the buyer confirms their 4-digit PIN.";
+
+            $res = $sender->sendEmail(
+                toEmail: $data['email'],
+                subject: "Q4I Branded Preview — {$tenant->name}",
+                body: $body,
+                tenant: $tenant,
+                waUrl: $whatsapp->buildHandoffUrl($tenant, "Hi {$tenant->name}! Testing the branded email handoff."),
+                eyebrow: 'Branded Email Preview',
+                headline: $tenant->slug === 'eventio'
+                    ? 'Stop chasing fake transfer screenshots at your gate'
+                    : 'Sell on WhatsApp. Get Paid Safely.'
+            );
+        }
 
         $summary = ($res['simulated'] ?? false)
-            ? "Test email logged locally ({$res['mailer']} mailer). Set MailBaby SMTP values in VPS .env to deliver externally."
-            : ($res['ok'] ? "Live test email sent to {$data['email']} via {$res['mailer']}!" : 'Email failed: ' . ($res['error'] ?? 'unknown'));
+            ? "Branded {$template} HTML email logged locally ({$res['mailer']} mailer)."
+            : ($res['ok'] ? "Branded {$template} HTML email sent to {$data['email']} via {$res['mailer']}!" : 'Email failed: ' . ($res['error'] ?? 'unknown'));
 
         Q4iSenderService::recordActivity(
             tenant: $tenant,
             category: 'system',
-            title: "Test Email → {$data['email']}",
+            title: "Test Email ({$template}) → {$data['email']}",
             details: $summary,
             channel: 'email',
             status: $res['ok'] ? 'success' : 'failed'

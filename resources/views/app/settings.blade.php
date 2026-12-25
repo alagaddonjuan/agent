@@ -210,10 +210,18 @@
         </form>
         <form method="POST" action="{{ route('app.settings.test-email') }}">
           @csrf
-          <label class="v-label">Test MailBaby SMTP Email (<code>127.0.0.1:25</code>)</label>
-          <div class="flex gap-2">
-            <input class="v-input" type="email" name="email" placeholder="you@q4iltd.com" required>
+          <label class="v-label">Test Branded HTML Email (MailBaby <code>127.0.0.1:25</code>)</label>
+          <div class="flex gap-2 flex-wrap mb-2">
+            <input class="v-input" style="flex:1;min-width:150px" type="email" name="email" placeholder="you@q4iltd.com" required>
+            <select class="v-select" style="width:148px" name="template">
+              <option value="outreach">Customer Pitch</option>
+              <option value="digest">Founder Digest</option>
+            </select>
             <button class="v-btn ghost sm" type="submit">Send Test</button>
+          </div>
+          <div class="flex gap-2 flex-wrap">
+            <a class="v-btn ghost xs" href="{{ route('app.settings.email-preview', ['type' => 'outreach']) }}" target="_blank">Preview Pitch ↗</a>
+            <a class="v-btn ghost xs" href="{{ route('app.settings.email-preview', ['type' => 'digest']) }}" target="_blank">Preview Digest ↗</a>
           </div>
         </form>
       </div>

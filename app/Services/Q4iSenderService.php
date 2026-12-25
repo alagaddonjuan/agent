@@ -189,15 +189,43 @@ class Q4iSenderService
         }
     }
 
-    public function sendEmail(string $toEmail, string $subject, string $body): array
-    {
+    public function sendEmail(
+        string $toEmail,
+        string $subject,
+        string $body,
+        ?Tenant $tenant = null,
+        ?string $ctaUrl = null,
+        ?string $ctaLabel = null,
+        ?string $waUrl = null,
+        ?string $eyebrow = null,
+        ?string $headline = null
+    ): array {
         if (!filled($toEmail)) {
             return ['ok' => false, 'status' => 'failed', 'simulated' => false, 'error' => 'Missing email'];
         }
 
         try {
-            Mail::raw($body, function ($message) use ($toEmail, $subject) {
-                $message->to($toEmail)->subject($subject);
+            $brain = $tenant?->product_brain ?? [];
+            $viewData = [
+                'brandName' => 'Q4I Growth',
+                'workspaceName' => $tenant?->name ?? 'Q4I Growth',
+                'productUrl' => $tenant?->product_url ?? 'https://q4iltd.com',
+                'eyebrow' => $eyebrow ?: ($tenant ? 'Q4I Outreach' : 'Q4I Notification'),
+                'headline' => $headline ?: $subject,
+                'bodyText' => $body,
+                'highlightText' => $brain['pricing'] ?? null,
+                'ctaUrl' => $ctaUrl ?: ($brain['onboarding_url'] ?? $tenant?->product_url ?? 'https://q4iltd.com'),
+                'ctaLabel' => $ctaLabel ?: ($tenant?->slug === 'eventio' ? 'Launch Your Event Page' : 'Open Free Storefront'),
+                'waUrl' => $waUrl,
+            ];
+
+            $html = view('emails.q4i-outreach', $viewData)->render();
+
+            Mail::send([], [], function ($message) use ($toEmail, $subject, $html, $body) {
+                $message->to($toEmail)
+                    ->subject($subject)
+                    ->html($html)
+                    ->text($body);
             });
 
             $mailer = (string) config('mail.default');
@@ -210,6 +238,57 @@ class Q4iSenderService
             ];
         } catch (Throwable $e) {
             Log::warning('Q4I Email dispatch exception', ['error' => $e->getMessage()]);
+
+            return ['ok' => false, 'status' => 'failed', 'simulated' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    public function buildDigestMetrics(Tenant $tenant): array
+    {
+        $today = now()->toDateString();
+
+        return [
+            'workspaceName' => $tenant->name,
+            'timestampWat' => now()->timezone('Africa/Lagos')->format('M j, Y H:i') . ' WAT',
+            'leadsToday' => $tenant->leads()->whereDate('created_at', $today)->count(),
+            'messagesToday' => $tenant->messages()->whereDate('created_at', $today)->count(),
+            'approvalsPending' => $tenant->approvalItems()->where('status', 'pending')->count(),
+            'scheduledPromo' => $tenant->approvalItems()->where('status', 'scheduled')->count(),
+            'escalationsOpen' => $tenant->conversations()->where('status', 'escalated')->count(),
+            'revenueToday' => (float) $tenant->revenueAttributions()->whereDate('occurred_at', $today)->sum('amount'),
+            'revenueTotal' => (float) $tenant->revenueAttributions()->sum('amount'),
+            'paidTotal' => $tenant->leads()->where('stage', 'paid')->count(),
+            'dashboardUrl' => url('/app'),
+        ];
+    }
+
+    public function sendDigestEmail(Tenant $tenant, string $toEmail, array $metrics, string $plainSummary): array
+    {
+        if (!filled($toEmail)) {
+            return ['ok' => false, 'status' => 'failed', 'simulated' => false, 'error' => 'Missing email'];
+        }
+
+        try {
+            $html = view('emails.q4i-digest', $metrics)->render();
+            $subject = "Q4I Growth Daily Digest — {$tenant->name}";
+
+            Mail::send([], [], function ($message) use ($toEmail, $subject, $html, $plainSummary) {
+                $message->to($toEmail)
+                    ->subject($subject)
+                    ->html($html)
+                    ->text($plainSummary);
+            });
+
+            $mailer = (string) config('mail.default');
+
+            return [
+                'ok' => true,
+                'status' => 'sent',
+                'simulated' => in_array($mailer, ['log', 'array'], true),
+                'mailer' => $mailer,
+            ];
+        } catch (Throwable $e) {
+            Log::warning('Q4I Digest Email exception', ['error' => $e->getMessage()]);
 
             return ['ok' => false, 'status' => 'failed', 'simulated' => false, 'error' => $e->getMessage()];
         }
@@ -284,7 +363,8 @@ class Q4iSenderService
         }
 
         if (filled($founderEmail)) {
-            $mail = $this->sendEmail($founderEmail, "Q4I Growth Daily Digest — {$tenant->name}", $summary);
+            $metrics = $this->buildDigestMetrics($tenant);
+            $mail = $this->sendDigestEmail($tenant, $founderEmail, $metrics, $summary);
             $channelsSent[] = 'email:' . $mail['status'];
         }
 

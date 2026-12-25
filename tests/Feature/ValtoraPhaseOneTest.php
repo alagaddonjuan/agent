@@ -329,7 +329,25 @@ class ValtoraPhaseOneTest extends TestCase
 
         $this->actingAs($admin)->post('/app/settings/test-email', [
             'email' => 'hello@q4iltd.com',
+            'template' => 'outreach',
         ])->assertRedirect();
+
+        $this->actingAs($admin)->post('/app/settings/test-email', [
+            'email' => 'hello@q4iltd.com',
+            'template' => 'digest',
+        ])->assertRedirect();
+
+        $this->actingAs($admin)->get('/app/settings/email-preview?type=outreach')
+            ->assertOk()
+            ->assertSee('q4i-logo-white-sm.png')
+            ->assertSee('#0878F8', false)
+            ->assertSee('Q4I Social Commerce');
+
+        $this->actingAs($admin)->get('/app/settings/email-preview?type=digest')
+            ->assertOk()
+            ->assertSee('q4i-logo-white-sm.png')
+            ->assertSee('Daily Digest')
+            ->assertSee('Total Workspace GMV');
 
         $this->artisan('q4i:dispatch-scheduled-sms')->assertExitCode(0);
     }

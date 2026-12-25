@@ -58,6 +58,7 @@ Route::middleware('auth')->prefix('app')->name('app.')->group(function () {
     Route::post('/settings/global', [DashboardController::class, 'updateGlobalSettings'])->name('settings.global');
     Route::post('/settings/test-sms', [DashboardController::class, 'testSms'])->name('settings.test-sms');
     Route::post('/settings/test-email', [DashboardController::class, 'testEmail'])->name('settings.test-email');
+    Route::get('/settings/email-preview', [DashboardController::class, 'previewEmail'])->name('settings.email-preview');
     Route::post('/settings/reset-demo', [DashboardController::class, 'resetDemoData'])->name('settings.reset-demo');
     Route::post('/tenants', [DashboardController::class, 'storeTenant'])->name('tenants.store');
 });
