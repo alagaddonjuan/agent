@@ -1,12 +1,14 @@
 @extends('layouts.app')
 @section('title', 'WhatsApp Closer')
-@section('heading', 'WhatsApp AI Closer Inbox')
+@section('heading')
+  WhatsApp AI <span class="it">Closer</span> Inbox
+@endsection
 @section('subheading', $activeTenant->name . ' · Test Gemini objection handling live or take over VIP threads')
 
 @section('content')
   <div class="v-inbox">
     <!-- Thread list -->
-    <div class="v-card" style="padding:14px">
+    <div class="v-card rv" style="padding:14px">
       <div class="v-card-hd mb-2">
         <h3>Threads ({{ $conversations->count() }})</h3>
         <span class="v-badge {{ $activeTenant->isWhatsAppLive() ? 'live' : 'sandbox' }}" style="font-size:10px">
@@ -35,7 +37,7 @@
     </div>
 
     <!-- Active conversation + simulator -->
-    <div class="v-card v-chat-wrap" style="padding:0;overflow:hidden">
+    <div class="v-card v-chat-wrap rv" style="padding:0;overflow:hidden">
       <div style="padding:14px 18px;border-bottom:1px solid var(--v-line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
         <div>
           <b style="font-size:15px">{{ $activeConversation?->lead?->name ?? 'New Simulated Thread' }}</b>
@@ -107,7 +109,7 @@
     </div>
 
     <!-- Lead Dossier -->
-    <div class="v-card" style="padding:16px">
+    <div class="v-card rv" style="padding:16px">
       <div class="v-card-hd"><h3>Lead Dossier</h3></div>
       @if($activeConversation?->lead)
         @php $l = $activeConversation->lead; @endphp

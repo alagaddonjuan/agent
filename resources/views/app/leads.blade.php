@@ -1,12 +1,14 @@
 @extends('layouts.app')
 @section('title', 'Leads & Approvals')
-@section('heading', 'Signal Hunter & Approval Queue')
+@section('heading')
+  Signal Hunter &amp; <span class="it">Approvals</span>
+@endsection
 @section('subheading', $activeTenant->name . ' · Daily cap usage: ' . $sentToday . ' / ' . $activeTenant->daily_outbound_cap . ' approved today')
 
 @section('topbar_actions')
   <form method="POST" action="{{ route('app.leads.discover') }}">
     @csrf
-    <button class="v-btn ai sm" type="submit">✦ Discover 2 Fresh Leads</button>
+    <button class="v-btn ai sm" type="submit" data-mag>✦ Discover 2 Fresh Leads <span class="ar">→</span></button>
   </form>
 @endsection
 
@@ -19,7 +21,7 @@
   </div>
 
   @if($tab === 'approvals')
-    <div class="v-card">
+    <div class="v-card rv">
       <div class="v-card-hd">
         <h3>Human-in-the-Loop Outbound Queue</h3>
         <span class="v-badge sandbox">Safe Rate Cap: {{ $sentToday }} / {{ $activeTenant->daily_outbound_cap }} today</span>
@@ -59,7 +61,7 @@
     </div>
   @else
     <div class="v-grid-equal mb-3">
-      <div class="v-card">
+      <div class="v-card rv">
         <div class="v-card-hd"><h3>Add Prospect Manually</h3></div>
         <form method="POST" action="{{ route('app.leads.store') }}">
           @csrf
@@ -85,7 +87,7 @@
         </form>
       </div>
 
-      <div class="v-card">
+      <div class="v-card rv">
         <div class="v-card-hd"><h3>Bulk CSV Import &amp; Filters</h3></div>
         <form method="POST" action="{{ route('app.leads.import') }}" enctype="multipart/form-data" class="mb-3">
           @csrf
@@ -114,7 +116,7 @@
       </div>
     </div>
 
-    <div class="v-card">
+    <div class="v-card rv">
       <div class="v-table-wrap">
         <table class="v-table">
           <thead>

@@ -1,0 +1,497 @@
+/* Valtora x Q4I Master Skin Override for Kora Template (demos/kora/style.css + assets/css/kit.css)
+ * Keeps 100% of original template animations, geometry, transitions, and effects,
+ * transforming lime (#D2FF3F) and neutral black into Q4I Limited's dark blue/cyan/purple palette.
+ */
+:root {
+  --bg: #070A10;
+  --k-bg: #070A10;
+  --card: #0D131F;
+  --k-card: #0D131F;
+  --k-soft: #1F2937;
+  --fg: #F8FAFC;
+  --k-ink: #F8FAFC;
+  --mute: rgba(248, 250, 252, 0.62);
+  --k-mute: rgba(248, 250, 252, 0.62);
+  --line: rgba(209, 213, 219, 0.13);
+  --k-line: rgba(209, 213, 219, 0.13);
+  --ac: #0878F8;
+  --k-acc: #0878F8;
+  --acfg: #F8FAFC;
+  --k-on: #F8FAFC;
+  --q-cyan: #22C7F8;
+  --q-ai: #6D5EF7;
+  --q-navy: #0B3A75;
+  --q-success: #10B981;
+  --q-warning: #F59E0B;
+  --q-danger: #EF4444;
+  color-scheme: dark;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+}
+
+/* Floating glass pill nav */
+.pill {
+  background: rgba(13, 19, 31, 0.72);
+  border-color: rgba(209, 213, 219, 0.14);
+  box-shadow: 0 20px 50px -22px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(8, 120, 248, 0.08);
+}
+.logo i {
+  background: var(--q-cyan);
+  box-shadow: 0 0 14px var(--q-cyan);
+}
+.v-bm-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, var(--ac), var(--q-navy) 55%, var(--q-ai));
+  display: grid;
+  place-items: center;
+  box-shadow: 0 6px 18px -6px rgba(8, 120, 248, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  flex: none;
+}
+
+/* Buttons */
+.btn {
+  background: var(--ac);
+  color: var(--acfg);
+}
+.btn:hover {
+  background: #1a86ff;
+  box-shadow: 0 0 0 6px rgba(8, 120, 248, 0.18), 0 14px 44px -8px rgba(34, 199, 248, 0.48);
+}
+.btn.g {
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--fg);
+  border: 1px solid var(--line);
+}
+.btn.g:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(34, 199, 248, 0.35);
+  box-shadow: none;
+}
+
+/* Hero atmosphere & typography accents */
+.hero:after {
+  background:
+    radial-gradient(60% 48% at 50% 42%, transparent 0%, rgba(7, 10, 16, 0.62) 68%, var(--bg) 100%),
+    radial-gradient(45% 40% at 22% 18%, rgba(109, 94, 247, 0.10), transparent 70%),
+    radial-gradient(45% 40% at 80% 15%, rgba(8, 120, 248, 0.12), transparent 70%);
+}
+.eyebrow {
+  background: rgba(13, 19, 31, 0.72);
+  border-color: rgba(209, 213, 219, 0.16);
+}
+.eyebrow b {
+  background: linear-gradient(135deg, var(--ac), var(--q-ai));
+  color: #F8FAFC;
+}
+.hero h1 .it,
+.sh .it,
+.q .it,
+.cta .it,
+.num,
+.cl.big2,
+.k-hd em,
+.k-h2 em,
+.stats strong em {
+  color: var(--q-cyan) !important;
+}
+
+/* Command bar & chips */
+.cmd {
+  background: rgba(13, 19, 31, 0.80);
+  border-color: rgba(209, 213, 219, 0.16);
+  box-shadow: 0 30px 90px -28px rgba(8, 120, 248, 0.25), 0 30px 80px -30px rgba(0, 0, 0, 0.9);
+}
+.cmd .cur {
+  background: var(--q-cyan);
+  box-shadow: 0 0 10px var(--q-cyan);
+}
+.chips span {
+  background: rgba(13, 19, 31, 0.65);
+  border-color: rgba(209, 213, 219, 0.14);
+}
+.chips span.ok {
+  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.42);
+  background: rgba(16, 185, 129, 0.12);
+}
+
+/* Marquee */
+.mq span {
+  color: rgba(248, 250, 252, 0.30);
+}
+.mq span:hover {
+  color: var(--q-cyan);
+}
+
+/* Product shot 3D tilt app stage */
+.app {
+  background: #0A0F1A;
+  border-color: rgba(209, 213, 219, 0.16);
+  box-shadow: 0 60px 150px -36px rgba(8, 120, 248, 0.24), 0 40px 100px -30px #000;
+}
+.app aside {
+  background: #080C15;
+}
+.app aside a.on {
+  background: rgba(8, 120, 248, 0.16);
+  color: var(--q-cyan);
+  border: 1px solid rgba(8, 120, 248, 0.28);
+}
+.app aside em.ac {
+  background: var(--q-warning);
+  color: #1f1300;
+}
+.mini i {
+  background: linear-gradient(90deg, var(--ac), var(--q-cyan));
+}
+.kp div, .card {
+  background: rgba(13, 19, 31, 0.72);
+}
+.kp em {
+  color: #34d399;
+}
+.tag.ac {
+  background: var(--ac);
+  color: #F8FAFC;
+}
+.ap {
+  background: var(--ac);
+  color: #F8FAFC;
+}
+.ap:hover {
+  background: #1a86ff;
+}
+.ap.done {
+  background: rgba(16, 185, 129, 0.12);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.38);
+}
+.st2.ok {
+  color: #34d399;
+}
+.st2.run {
+  color: var(--q-cyan);
+}
+.st2.run i {
+  background: var(--q-cyan);
+}
+.fl {
+  background: rgba(13, 19, 31, 0.90);
+  border-color: rgba(209, 213, 219, 0.18);
+  box-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(34, 199, 248, 0.12);
+}
+.fl .ic {
+  background: linear-gradient(135deg, var(--ac), var(--q-ai));
+  color: #F8FAFC;
+}
+
+/* 4-step sticky story */
+.bar i {
+  background: linear-gradient(180deg, var(--q-cyan), var(--ac), var(--q-ai));
+  box-shadow: 0 0 14px var(--q-cyan);
+}
+.stage {
+  background: linear-gradient(180deg, #0E1525, #090D16);
+  border-color: rgba(209, 213, 219, 0.15);
+}
+.stage:before {
+  background:
+    radial-gradient(58% 48% at 72% 4%, rgba(8, 120, 248, 0.22), transparent 70%),
+    radial-gradient(45% 42% at 20% 90%, rgba(109, 94, 247, 0.14), transparent 70%);
+}
+.bub.me {
+  background: linear-gradient(135deg, var(--ac), var(--q-navy) 65%, #3730a3);
+  color: #F8FAFC;
+  border-color: rgba(34, 199, 248, 0.30);
+}
+.nd {
+  background: #11192A;
+  border-color: rgba(209, 213, 219, 0.16);
+}
+.nd i {
+  background: var(--q-cyan);
+  box-shadow: 0 0 8px var(--q-cyan);
+}
+.nodes path {
+  stroke: rgba(34, 199, 248, 0.65);
+}
+.log b {
+  color: var(--q-cyan);
+}
+.res div {
+  background: rgba(13, 19, 31, 0.72);
+  border-color: rgba(34, 199, 248, 0.22);
+}
+
+/* Horizontal scroll-linked agent cards */
+.ag {
+  background: var(--card);
+  border-color: rgba(209, 213, 219, 0.14);
+}
+.ag:before {
+  background: radial-gradient(340px circle at var(--mx, 50%) var(--my, 0%), rgba(34, 199, 248, 0.18), rgba(109, 94, 247, 0.08) 42%, transparent 65%);
+}
+.ag:hover {
+  border-color: rgba(34, 199, 248, 0.42);
+}
+.ag .ui em {
+  color: #34d399;
+}
+
+/* Bento Trust Controls */
+.bc {
+  background: var(--card);
+  border-color: rgba(209, 213, 219, 0.14);
+}
+.bc:before {
+  background: radial-gradient(340px circle at var(--mx, 50%) var(--my, 0%), rgba(8, 120, 248, 0.18), rgba(109, 94, 247, 0.08) 45%, transparent 65%);
+}
+.bc:hover {
+  border-color: rgba(34, 199, 248, 0.36);
+}
+.bh .ic {
+  background: rgba(8, 120, 248, 0.16);
+  color: var(--q-cyan);
+}
+.sw[data-on="1"] i {
+  background: var(--ac);
+}
+.sw[data-on="1"] i:after {
+  background: #F8FAFC;
+}
+.ig div.pulse {
+  background: rgba(34, 199, 248, 0.16);
+  color: var(--q-cyan);
+  border-color: rgba(34, 199, 248, 0.50);
+}
+.vc span.on {
+  background: linear-gradient(135deg, var(--ac), var(--q-ai));
+  color: #F8FAFC;
+}
+.heat i {
+  background: rgba(34, 199, 248, calc(var(--o) * 0.9 + 0.06));
+}
+.logv b {
+  color: var(--q-cyan);
+}
+
+/* Interactive live terminal */
+.pl button {
+  background: var(--card);
+}
+.pl button.on {
+  background: linear-gradient(135deg, var(--ac), var(--q-navy) 70%, #3730a3);
+  color: #F8FAFC;
+  border-color: rgba(34, 199, 248, 0.4);
+}
+.pl button.on .mono {
+  color: rgba(248, 250, 252, 0.72);
+}
+.term {
+  background: #080C15;
+  border-color: rgba(209, 213, 219, 0.16);
+}
+.ln .sp {
+  border-top-color: var(--q-cyan);
+}
+.ln.done .sp {
+  background: var(--q-success);
+}
+.ln.done .sp:after {
+  border-color: #04130d;
+}
+.ln .pb i {
+  background: linear-gradient(90deg, var(--ac), var(--q-cyan));
+}
+.tres div {
+  border-color: rgba(34, 199, 248, 0.35);
+  background: rgba(8, 120, 248, 0.10);
+}
+
+/* Before / After draggable slider */
+.lay.after {
+  background: radial-gradient(60% 80% at 80% 20%, rgba(8, 120, 248, 0.24), #080C15);
+}
+.lay.before {
+  background: #17090d;
+}
+.cl {
+  border-color: rgba(34, 199, 248, 0.28);
+  background: rgba(8, 120, 248, 0.08);
+}
+.cl i {
+  background: var(--q-success);
+  color: #04130d;
+}
+.mess span {
+  background: #2b1218;
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fecaca;
+}
+.hdl {
+  background: var(--q-cyan);
+}
+.hdl i {
+  background: linear-gradient(135deg, var(--ac), var(--q-cyan));
+  color: #04111f;
+  box-shadow: 0 0 0 8px rgba(34, 199, 248, 0.22);
+}
+
+/* Interactive Naira ROI calculator */
+.calc {
+  background: linear-gradient(160deg, #0D131F, #080C15);
+  border-color: rgba(209, 213, 219, 0.15);
+}
+.calc input::-webkit-slider-thumb {
+  background: var(--q-cyan);
+  box-shadow: 0 0 0 6px rgba(34, 199, 248, 0.22);
+}
+.calc input::-moz-range-thumb {
+  background: var(--q-cyan);
+}
+.out {
+  background: linear-gradient(160deg, var(--ac), var(--q-navy) 68%, #3730a3);
+  color: #F8FAFC;
+  box-shadow: 0 24px 60px -24px rgba(8, 120, 248, 0.55);
+}
+.out .mono {
+  color: rgba(248, 250, 252, 0.78);
+}
+.out .sep {
+  background: rgba(248, 250, 252, 0.22);
+}
+.out small {
+  color: rgba(248, 250, 252, 0.75);
+  opacity: 1;
+}
+
+/* Integration tiles */
+.tile {
+  background: var(--card);
+}
+.tile:hover {
+  border-color: rgba(34, 199, 248, 0.45);
+}
+.tile i {
+  color: #04111f;
+}
+
+/* Quotes */
+.qa i {
+  background: linear-gradient(135deg, var(--ac), var(--q-cyan), var(--q-ai));
+}
+.dots button.on:after {
+  background: var(--q-cyan);
+}
+
+/* Security radar ring */
+.secw {
+  background: var(--card);
+}
+.ring {
+  color: var(--q-cyan);
+}
+.ring i {
+  border-color: rgba(34, 199, 248, 0.45);
+}
+.sg div:hover {
+  border-color: rgba(34, 199, 248, 0.4);
+  background: rgba(8, 120, 248, 0.08);
+}
+.sg .ic {
+  color: var(--q-cyan);
+}
+
+/* FAQ accordion */
+.qi.on button i {
+  background: var(--ac);
+  color: #F8FAFC;
+}
+
+/* Pricing */
+.pc {
+  background: var(--card);
+}
+.pc li:before {
+  color: var(--q-cyan);
+}
+.pc.f {
+  background: linear-gradient(160deg, var(--ac), var(--q-navy) 65%, #3730a3);
+  color: #F8FAFC;
+  border-color: rgba(34, 199, 248, 0.48);
+  box-shadow: 0 32px 80px -28px rgba(8, 120, 248, 0.55);
+}
+.pc.f .mono,
+.pc.f li,
+.pc.f small {
+  color: rgba(248, 250, 252, 0.82);
+}
+.pc.f li:before {
+  color: var(--q-cyan);
+}
+.pc.f .btn {
+  background: #F8FAFC;
+  color: #070A10;
+}
+.pc.f .btn:hover {
+  background: #ffffff;
+  box-shadow: 0 12px 32px -8px rgba(255, 255, 255, 0.45);
+}
+
+/* Kit sections (Gallery, Story, Tour, Marquee, Voice, Footer) */
+.k-sec {
+  background: var(--bg);
+  color: var(--fg);
+}
+.k-eb {
+  color: var(--q-cyan) !important;
+}
+.k-mt {
+  background: linear-gradient(135deg, var(--ac), var(--q-navy) 65%, var(--q-ai)) !important;
+  color: #F8FAFC !important;
+}
+.k-zc {
+  background: rgba(13, 19, 31, 0.88) !important;
+  color: #F8FAFC !important;
+  border: 1px solid rgba(209, 213, 219, 0.16);
+}
+.k-zc .k-ic {
+  color: var(--q-cyan) !important;
+}
+.k-zl {
+  color: var(--q-cyan) !important;
+}
+.k3-pill {
+  background: var(--card) !important;
+  border-color: rgba(209, 213, 219, 0.16) !important;
+  color: var(--fg) !important;
+}
+.k3-pill .k-ic {
+  color: var(--q-cyan) !important;
+}
+.k3-r {
+  border-color: var(--q-cyan) !important;
+}
+.k3-m {
+  color: var(--q-cyan) !important;
+}
+.k-foot {
+  background: #05080d !important;
+  border-top: 1px solid var(--line);
+}
+.k3-fb {
+  color: var(--fg) !important;
+}
+.k-foot .k-so a {
+  border-color: var(--line);
+}
+.k-foot .k-so a:hover {
+  border-color: var(--q-cyan);
+  color: var(--q-cyan);
+}

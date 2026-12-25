@@ -1,6 +1,8 @@
 @extends('layouts.app')
 @section('title', 'Product Brain')
-@section('heading', 'Product Brain & Closer Playbook')
+@section('heading')
+  Product <span class="it">Brain</span> &amp; Playbook
+@endsection
 @section('subheading', 'Single source of truth Gemini uses to score leads, handle objections, and close sales for ' . $activeTenant->name)
 
 @section('content')
@@ -8,7 +10,7 @@
   <form method="POST" action="{{ route('app.brain.update') }}">
     @csrf
     <div class="v-grid-2">
-      <div class="v-card">
+      <div class="v-card rv">
         <div class="v-card-hd"><h3>GTM Positioning &amp; Offer</h3><span class="v-badge ai">Injected into Gemini System Prompt</span></div>
 
         <div class="v-field">
@@ -37,7 +39,7 @@
         </div>
       </div>
 
-      <div class="v-card">
+      <div class="v-card rv">
         <div class="v-card-hd"><h3>Endpoints &amp; Objection Handlers</h3></div>
 
         <div class="v-field">

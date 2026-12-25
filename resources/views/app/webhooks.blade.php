@@ -1,6 +1,8 @@
 @extends('layouts.app')
 @section('title', 'Webhooks & Widget')
-@section('heading', 'Webhooks, Simulator & Integration Kit')
+@section('heading')
+  Webhooks &amp; <span class="it">Widget</span> Kit
+@endsection
 @section('subheading', 'Test lifecycle events before wiring ' . $activeTenant->name . ' — or paste the ready-made Laravel listener & widget snippet')
 
 @section('content')
@@ -41,7 +43,7 @@ PHP;
   @endphp
 
   <div class="v-grid-equal mb-4">
-    <div class="v-card">
+    <div class="v-card rv">
       <div class="v-card-hd"><h3>Signed Webhook Endpoint</h3><span class="v-badge live">HMAC-SHA256</span></div>
       <div class="v-field">
         <label class="v-label">POST URL</label>
@@ -79,7 +81,7 @@ PHP;
       </div>
     </div>
 
-    <div class="v-card">
+    <div class="v-card rv">
       <div class="v-card-hd"><h3>Embeddable Web Concierge Widget</h3><span class="v-badge ai">Zero Setup</span></div>
       <p class="text-mute mb-2" style="font-size:13px">Paste this single tag before <code>&lt;/body&gt;</code> on <strong>{{ $activeTenant->product_url }}</strong> to launch a Q4I-themed AI Sales Concierge with 1-click WhatsApp handoff.</p>
       <div class="v-code mb-2" id="widgetCode">&lt;script src="{{ $widgetUrl }}" async&gt;&lt;/script&gt;</div>
@@ -90,7 +92,7 @@ PHP;
     </div>
   </div>
 
-  <div class="v-card mb-4">
+  <div class="v-card mb-4 rv">
     <div class="v-card-hd">
       <h3>Ready-to-Paste Laravel Integration Kit</h3>
       <button class="v-btn ghost xs" type="button" onclick="Valtora.copyText(document.getElementById('phpKit').textContent, this)">Copy PHP</button>
@@ -99,7 +101,7 @@ PHP;
   </div>
 
   <div class="v-grid-equal">
-    <div class="v-card">
+    <div class="v-card rv">
       <div class="v-card-hd"><h3>Webhook Delivery Log</h3></div>
       <div class="v-table-wrap">
         <table class="v-table">
@@ -119,7 +121,7 @@ PHP;
       </div>
     </div>
 
-    <div class="v-card">
+    <div class="v-card rv">
       <div class="v-card-hd"><h3>Attributed Revenue Ledger</h3></div>
       <div class="v-table-wrap">
         <table class="v-table">

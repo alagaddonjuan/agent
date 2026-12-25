@@ -10,8 +10,10 @@
   <link rel="stylesheet" href="{{ asset('css/valtora-theme.css') }}">
 </head>
 <body>
+  <canvas id="fx-app" class="v-fx-bg"></canvas>
+
   <div class="v-shell">
-    <aside class="v-aside" id="vAside">
+    <aside class="v-aside" id="vAside" style="background:rgba(8,12,21,.9);backdrop-filter:blur(18px)">
       <div class="flex items-center justify-between">
         <a class="v-brand" href="{{ route('app.overview') }}">
           <span class="v-brand-mark">
@@ -80,7 +82,7 @@
         <div class="flex items-center justify-between mb-2">
           <span class="mono" style="font-size:10px">AI Engine</span>
           <span class="v-badge {{ $activeTenant->isGeminiLive() ? 'live' : 'ai' }}" style="padding:2px 7px;font-size:10px">
-            {{ $activeTenant->isGeminiLive() ? 'Gemini Live' : 'Sandbox Brain' }}
+            <i class="pulse-dot"></i> {{ $activeTenant->isGeminiLive() ? 'Gemini Live' : 'Sandbox Brain' }}
           </span>
         </div>
         <div style="font-size:12px;color:var(--v-mute);margin-bottom:8px">
@@ -96,7 +98,7 @@
       </div>
     </aside>
 
-    <div class="v-main">
+    <div class="v-main" style="background:transparent">
       <header class="v-topbar">
         <div class="flex items-center gap-3">
           <button class="v-menu-btn" type="button" onclick="Valtora.toggleSidebar()" aria-label="Menu">☰</button>
@@ -114,10 +116,10 @@
 
       <main class="v-content">
         @if(session('status'))
-          <div class="v-alert">✓ {{ session('status') }}</div>
+          <div class="v-alert rv">✓ {{ session('status') }}</div>
         @endif
         @if($errors->any())
-          <div class="v-alert error">⚠ {{ $errors->first() }}</div>
+          <div class="v-alert error rv">⚠ {{ $errors->first() }}</div>
         @endif
 
         @yield('content')
@@ -126,6 +128,7 @@
   </div>
 
   <script src="{{ asset('js/valtora.js') }}"></script>
+  <script src="{{ asset('js/valtora-fx.js') }}"></script>
   @stack('scripts')
 </body>
 </html>

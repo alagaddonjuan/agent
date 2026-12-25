@@ -1,41 +1,43 @@
 @extends('layouts.app')
 @section('title', 'Overview')
-@section('heading', 'Revenue Command Center')
+@section('heading')
+  Revenue <span class="it">Command</span> Center
+@endsection
 @section('subheading', $activeTenant->name . ' · Live attribution, AI closer pipeline & pending human approvals')
 
 @section('topbar_actions')
   <form method="POST" action="{{ route('app.leads.discover') }}">
     @csrf
-    <button class="v-btn ai sm" type="submit">✦ Run Signal Discovery</button>
+    <button class="v-btn ai sm" type="submit" data-mag>✦ Run Signal Discovery <span class="ar">→</span></button>
   </form>
 @endsection
 
 @section('content')
   <div class="v-kpis">
-    <div class="v-kpi" style="--kpi-c:var(--v-cyan)">
+    <div class="v-kpi rv" style="--kpi-c:var(--v-cyan)">
       <span>Attributed Revenue ({{ $activeTenant->currency }})</span>
-      <strong>₦{{ number_format($totalRevenue, 0) }}</strong>
+      <strong data-c="{{ $totalRevenue }}" data-d="0" data-prefix="₦">₦{{ number_format($totalRevenue, 0) }}</strong>
       <small>Platform fees captured: ₦{{ number_format($totalFees, 0) }}</small>
     </div>
-    <div class="v-kpi" style="--kpi-c:var(--v-ai)">
+    <div class="v-kpi rv" style="--kpi-c:var(--v-ai)">
       <span>Active Closer Threads</span>
-      <strong>{{ $activeClosings }}</strong>
+      <strong data-c="{{ $activeClosings }}" data-d="0">{{ $activeClosings }}</strong>
       <small>{{ $navEscalatedCount }} escalated to human rep</small>
     </div>
-    <div class="v-kpi" style="--kpi-c:var(--v-warning)">
+    <div class="v-kpi rv" style="--kpi-c:var(--v-warning)">
       <span>Pending HITL Approvals</span>
-      <strong>{{ $navPendingApprovals }}</strong>
+      <strong data-c="{{ $navPendingApprovals }}" data-d="0">{{ $navPendingApprovals }}</strong>
       <small>Daily cap: {{ $activeTenant->daily_outbound_cap }} sends/day</small>
     </div>
-    <div class="v-kpi" style="--kpi-c:var(--v-success)">
+    <div class="v-kpi rv" style="--kpi-c:var(--v-success)">
       <span>Lead → Paid Conversion</span>
-      <strong>{{ $conversionRate }}%</strong>
+      <strong data-c="{{ $conversionRate }}" data-d="1" data-suffix="%">{{ $conversionRate }}%</strong>
       <small>{{ $paidLeads }} paid of {{ $totalLeads }} tracked leads</small>
     </div>
   </div>
 
   <div class="v-grid-2 mb-4">
-    <div class="v-card">
+    <div class="v-card rv">
       <div class="v-card-hd">
         <div>
           <h3>7-Day Revenue &amp; Closer Activity</h3>
@@ -46,7 +48,7 @@
       <canvas id="revChart" style="width:100%;height:190px;display:block"></canvas>
     </div>
 
-    <div class="v-card">
+    <div class="v-card rv">
       <div class="v-card-hd">
         <h3>Needs Your Approval</h3>
         <a class="v-btn ghost xs" href="{{ route('app.leads', ['tab' => 'approvals']) }}">View all ({{ $navPendingApprovals }})</a>
@@ -80,7 +82,7 @@
   </div>
 
   <div class="v-grid-equal">
-    <div class="v-card">
+    <div class="v-card rv">
       <div class="v-card-hd">
         <h3>Recent Leads</h3>
         <a class="v-btn ghost xs" href="{{ route('app.leads') }}">Open Pipeline →</a>
@@ -113,7 +115,7 @@
       </div>
     </div>
 
-    <div class="v-card">
+    <div class="v-card rv">
       <div class="v-card-hd">
         <h3>Recent Lifecycle Webhooks</h3>
         <a class="v-btn ghost xs" href="{{ route('app.webhooks') }}">Simulator &amp; Kit →</a>

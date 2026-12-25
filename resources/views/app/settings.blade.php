@@ -1,11 +1,13 @@
 @extends('layouts.app')
 @section('title', 'Workspaces & API')
-@section('heading', 'Workspaces, Gemini & WhatsApp Cloud API')
+@section('heading')
+  Workspaces &amp; <span class="it">API</span> Keys
+@endsection
 @section('subheading', 'Configure live credentials per tenant or provision a new AaaS workspace for future crm.q4iltd.com clients')
 
 @section('content')
   <div class="v-grid-2">
-    <div class="v-card">
+    <div class="v-card rv">
       <div class="v-card-hd"><h3>{{ $activeTenant->name }} — Configuration</h3><span class="v-badge {{ $activeTenant->status === 'live' ? 'live' : 'sandbox' }}">{{ strtoupper($activeTenant->status) }}</span></div>
       <form method="POST" action="{{ route('app.settings.update') }}">
         @csrf
@@ -78,7 +80,7 @@
     </div>
 
     <div>
-      <div class="v-card mb-3">
+      <div class="v-card mb-3 rv">
         <div class="v-card-hd"><h3>Create New Workspace</h3><span class="v-badge cyan">Multi-Tenant AaaS</span></div>
         <p class="text-mute mb-3" style="font-size:13px">Add <strong>host.q4iltd.com</strong>, <strong>crm.q4iltd.com</strong>, <strong>pay.q4iltd.com/gateway</strong>, or an external paying client in seconds.</p>
         <form method="POST" action="{{ route('app.tenants.store') }}">
@@ -92,7 +94,7 @@
         </form>
       </div>
 
-      <div class="v-card">
+      <div class="v-card rv">
         <div class="v-card-hd"><h3>CRM Provisioning API</h3></div>
         <p class="text-mute mb-2" style="font-size:12.5px">Header: <code>Authorization: Bearer {{ config('valtora.crm_api_token') }}</code></p>
         <div class="v-code">GET  {{ url('/api/v1/crm/tenants') }}

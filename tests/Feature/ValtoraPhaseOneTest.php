@@ -24,8 +24,8 @@ class ValtoraPhaseOneTest extends TestCase
 
     public function test_public_landing_login_and_dashboard_pages_render_with_q4i_theme(): void
     {
-        $this->get('/')->assertOk()->assertSee('valtora')->assertSee('valtora-theme.css');
-        $this->get('/login')->assertOk()->assertSee('Sign in to Control Center');
+        $this->get('/')->assertOk()->assertSee('valtora')->assertSee('valtora-q4i-skin.css')->assertSee('valtora-landing.js');
+        $this->get('/login')->assertOk()->assertSee('Control Center')->assertSee('valtora-fx.js');
 
         // Guest redirected from /app to /login
         $this->get('/app')->assertRedirect('/login');
