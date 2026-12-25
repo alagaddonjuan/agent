@@ -294,4 +294,43 @@ class ValtoraPhaseOneTest extends TestCase
             'category' => 'system',
         ]);
     }
+
+    public function test_africastalking_wat_promo_window_phone_normalization_and_diagnostics(): void
+    {
+        $sender = app(\App\Services\Q4iSenderService::class);
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+
+        // Nigerian phone normalization
+        $this->assertEquals('+2348031234567', $sender->normalizePhone('08031234567'));
+        $this->assertEquals('+2348091234567', $sender->normalizePhone('8091234567'));
+
+        // 10:00 PM WAT (21:00 UTC) -> Promotional held for next 08:05 WAT; Transactional allowed 24/7
+        $nightWat = \Illuminate\Support\Carbon::create(2026, 12, 25, 22, 0, 0, 'Africa/Lagos');
+        $promoNight = $sender->sendSms($social, '08031234567', 'Promo pitch', 'promotional', $nightWat);
+        $this->assertEquals('scheduled', $promoNight['status']);
+        $this->assertEquals('08:05', $promoNight['scheduled_for']->copy()->timezone('Africa/Lagos')->format('H:i'));
+
+        $txnNight = $sender->sendSms($social, '08031234567', 'OTP / recovery', 'transactional', $nightWat);
+        $this->assertEquals('simulated', $txnNight['status']);
+
+        // 11:00 AM WAT -> Promotional proceeds
+        $dayWat = \Illuminate\Support\Carbon::create(2026, 12, 25, 11, 0, 0, 'Africa/Lagos');
+        $promoDay = $sender->sendSms($social, '08031234567', 'Promo pitch', 'promotional', $dayWat);
+        $this->assertEquals('simulated', $promoDay['status']);
+
+        // Diagnostic endpoints & artisan command
+        $admin = User::where('email', 'admin@q4iltd.com')->firstOrFail();
+        $this->actingAs($admin)->post('/app/tenant/switch', ['tenant_id' => $social->id]);
+
+        $this->actingAs($admin)->post('/app/settings/test-sms', [
+            'phone' => '08031234567',
+            'sms_type' => 'transactional',
+        ])->assertRedirect();
+
+        $this->actingAs($admin)->post('/app/settings/test-email', [
+            'email' => 'hello@q4iltd.com',
+        ])->assertRedirect();
+
+        $this->artisan('q4i:dispatch-scheduled-sms')->assertExitCode(0);
+    }
 }

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AgentActivity;
 use App\Models\Tenant;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -11,42 +12,155 @@ use Throwable;
 
 class Q4iSenderService
 {
-    public function sendSms(Tenant $tenant, string $toPhone, string $message): array
+    /**
+     * Check whether Nigeria's promotional SMS window (08:00 - 20:00 Africa/Lagos) is currently open.
+     */
+    public function isPromoWindowOpen(?Carbon $now = null): bool
     {
-        $endpoint = trim((string) ($tenant->sender_api_url ?: 'https://sender.q4iltd.com/api/v1/sms/send'));
-        $apiKey = $tenant->sender_api_key;
-        $senderId = $tenant->sender_id ?: 'Q4I';
+        $lagos = ($now ? $now->copy() : now())->timezone('Africa/Lagos');
 
-        if (!filled($apiKey)) {
+        return $lagos->hour >= 8 && $lagos->hour < 20;
+    }
+
+    /**
+     * Return the next safe promotional send timestamp (08:05 Africa/Lagos) converted to UTC.
+     */
+    public function nextPromoWindowUtc(?Carbon $now = null): Carbon
+    {
+        $lagos = ($now ? $now->copy() : now())->timezone('Africa/Lagos');
+        if ($lagos->hour < 8) {
+            return $lagos->setTime(8, 5, 0)->utc();
+        }
+
+        return $lagos->addDay()->setTime(8, 5, 0)->utc();
+    }
+
+    /**
+     * Normalize Nigerian & international phone numbers to E.164 format (+234...).
+     */
+    public function normalizePhone(string $raw): string
+    {
+        $clean = preg_replace('/[^\d+]/', '', trim($raw)) ?? '';
+        if (str_starts_with($clean, '+')) {
+            return $clean;
+        }
+        $digits = preg_replace('/\D+/', '', $clean) ?? '';
+        if (strlen($digits) === 11 && str_starts_with($digits, '0')) {
+            return '+234' . substr($digits, 1);
+        }
+        if (strlen($digits) === 10 && preg_match('/^[789]/', $digits)) {
+            return '+234' . $digits;
+        }
+
+        return $digits !== '' ? '+' . $digits : '';
+    }
+
+    /**
+     * Send SMS via Africa's Talking Direct REST API with dual Sender IDs and 8AM-8PM WAT promo guardrail.
+     */
+    public function sendSms(
+        Tenant $tenant,
+        string $toPhone,
+        string $message,
+        string $smsType = 'transactional',
+        ?Carbon $now = null
+    ): array {
+        $to = $this->normalizePhone($toPhone);
+        if ($to === '') {
+            return [
+                'ok' => false,
+                'status' => 'failed',
+                'simulated' => false,
+                'channel' => 'sms',
+                'sms_type' => $smsType,
+                'error' => 'Recipient phone number is empty or invalid.',
+            ];
+        }
+
+        $smsType = $smsType === 'promotional' ? 'promotional' : 'transactional';
+
+        // Enforce Africa's Talking / NCC 8:00 AM - 8:00 PM WAT promotional window
+        if ($smsType === 'promotional' && !$this->isPromoWindowOpen($now)) {
+            $scheduledFor = $this->nextPromoWindowUtc($now);
+
+            return [
+                'ok' => true,
+                'status' => 'scheduled',
+                'scheduled_for' => $scheduledFor,
+                'simulated' => false,
+                'channel' => 'sms',
+                'sms_type' => 'promotional',
+                'to' => $to,
+                'sender_id' => $tenant->at_sender_promotional ?: $tenant->sender_id,
+                'note' => 'Held outside 8:00 AM – 8:00 PM WAT window; scheduled for ' . $scheduledFor->copy()->timezone('Africa/Lagos')->format('M j, g:i A') . ' WAT.',
+            ];
+        }
+
+        $username = trim((string) ($tenant->at_username ?: 'q4gl-ml'));
+        $apiKey = trim((string) ($tenant->sender_api_key ?: ''));
+        $senderId = trim((string) (
+            $smsType === 'promotional'
+                ? ($tenant->at_sender_promotional ?: $tenant->sender_id ?: '')
+                : ($tenant->at_sender_transactional ?: $tenant->sender_id ?: '')
+        ));
+
+        $endpoint = strtolower($username) === 'sandbox'
+            ? 'https://api.sandbox.africastalking.com/version1/messaging'
+            : ($tenant->sender_api_url && str_contains($tenant->sender_api_url, 'africastalking.com')
+                ? $tenant->sender_api_url
+                : 'https://api.africastalking.com/version1/messaging');
+
+        if ($apiKey === '') {
             return [
                 'ok' => true,
                 'status' => 'simulated',
                 'simulated' => true,
                 'channel' => 'sms',
+                'sms_type' => $smsType,
+                'username' => $username,
+                'sender_id' => $senderId ?: '(default)',
+                'to' => $to,
                 'endpoint' => $endpoint,
             ];
         }
 
         try {
+            $payload = [
+                'username' => $username,
+                'to' => $to,
+                'message' => $message,
+            ];
+            if ($senderId !== '') {
+                $payload['from'] = $senderId;
+            }
+
             $response = Http::timeout(15)
-                ->withToken($apiKey)
-                ->post($endpoint, [
-                    'to' => $toPhone,
-                    'sender_id' => $senderId,
-                    'message' => $message,
-                ]);
+                ->asForm()
+                ->withHeaders([
+                    'apiKey' => $apiKey,
+                    'Accept' => 'application/json',
+                ])
+                ->post($endpoint, $payload);
 
             if ($response->successful()) {
+                $recipients = $response->json('SMSMessageData.Recipients', []);
+                $first = $recipients[0] ?? [];
+
                 return [
                     'ok' => true,
                     'status' => 'sent',
                     'simulated' => false,
                     'channel' => 'sms',
-                    'response' => $response->json(),
+                    'sms_type' => $smsType,
+                    'sender_id' => $senderId ?: '(default)',
+                    'to' => $to,
+                    'cost' => $first['cost'] ?? null,
+                    'message_id' => $first['messageId'] ?? null,
+                    'provider_status' => $first['status'] ?? 'Success',
                 ];
             }
 
-            Log::warning('Q4I Sender SMS non-2xx', [
+            Log::warning("Africa's Talking SMS non-2xx", [
                 'tenant' => $tenant->slug,
                 'status' => $response->status(),
                 'body' => substr($response->body(), 0, 400),
@@ -57,16 +171,18 @@ class Q4iSenderService
                 'status' => 'failed',
                 'simulated' => false,
                 'channel' => 'sms',
+                'sms_type' => $smsType,
                 'error' => $response->body(),
             ];
         } catch (Throwable $e) {
-            Log::warning('Q4I Sender SMS exception', ['error' => $e->getMessage()]);
+            Log::warning("Africa's Talking SMS exception", ['error' => $e->getMessage()]);
 
             return [
                 'ok' => false,
                 'status' => 'failed',
                 'simulated' => false,
                 'channel' => 'sms',
+                'sms_type' => $smsType,
                 'error' => $e->getMessage(),
             ];
         }
@@ -83,7 +199,14 @@ class Q4iSenderService
                 $message->to($toEmail)->subject($subject);
             });
 
-            return ['ok' => true, 'status' => 'sent', 'simulated' => config('mail.default') === 'log'];
+            $mailer = (string) config('mail.default');
+
+            return [
+                'ok' => true,
+                'status' => 'sent',
+                'simulated' => in_array($mailer, ['log', 'array'], true),
+                'mailer' => $mailer,
+            ];
         } catch (Throwable $e) {
             Log::warning('Q4I Email dispatch exception', ['error' => $e->getMessage()]);
 
@@ -119,6 +242,7 @@ class Q4iSenderService
         $leadsToday = $tenant->leads()->whereDate('created_at', $today)->count();
         $messagesToday = $tenant->messages()->whereDate('created_at', $today)->count();
         $approvalsPending = $tenant->approvalItems()->where('status', 'pending')->count();
+        $scheduledPromo = $tenant->approvalItems()->where('status', 'scheduled')->count();
         $escalationsOpen = $tenant->conversations()->where('status', 'escalated')->count();
         $revenueToday = (float) $tenant->revenueAttributions()->whereDate('occurred_at', $today)->sum('amount');
         $revenueTotal = (float) $tenant->revenueAttributions()->sum('amount');
@@ -130,15 +254,16 @@ class Q4iSenderService
             "• Messages exchanged today: %d\n" .
             "• Revenue attributed today: ₦%s\n" .
             "• Total workspace GMV: ₦%s (%d paid leads)\n" .
-            "• Pending approvals: %d | Open escalations: %d",
+            "• Pending approvals: %d | Scheduled SMS: %d | Escalations: %d",
             $tenant->name,
-            now()->format('M j, Y H:i'),
+            now()->timezone('Africa/Lagos')->format('M j, Y H:i') . ' WAT',
             $leadsToday,
             $messagesToday,
             number_format($revenueToday, 0),
             number_format($revenueTotal, 0),
             $paidTotal,
             $approvalsPending,
+            $scheduledPromo,
             $escalationsOpen
         );
 
@@ -148,7 +273,8 @@ class Q4iSenderService
             $wa = $whatsapp->sendTextMessage($tenant, $tenant->founder_alert_phone, $summary);
             $channelsSent[] = 'whatsapp:' . $wa['status'];
             if (!$wa['ok'] || $wa['simulated']) {
-                $sms = $this->sendSms($tenant, $tenant->founder_alert_phone, $summary);
+                // Founder digests always use the 24/7 transactional Sender ID
+                $sms = $this->sendSms($tenant, $tenant->founder_alert_phone, $summary, 'transactional');
                 $channelsSent[] = 'sms:' . $sms['status'];
             }
         }

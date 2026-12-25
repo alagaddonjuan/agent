@@ -32,7 +32,9 @@
             <div class="flex items-center gap-2">
               <b style="font-size:14px">{{ $item->title }}</b>
               <span class="v-badge cyan">{{ $item->channel }}</span>
-              <span class="v-badge {{ $item->status === 'approved' ? 'live' : ($item->status === 'rejected' ? 'danger' : 'sandbox') }}">{{ strtoupper($item->status) }}</span>
+              <span class="v-badge {{ $item->status === 'approved' ? 'live' : ($item->status === 'rejected' ? 'danger' : ($item->status === 'scheduled' ? 'cyan' : 'sandbox')) }}">
+                {{ $item->status === 'scheduled' && $item->scheduled_for ? 'SCHEDULED · ' . $item->scheduled_for->timezone('Africa/Lagos')->format('M j, g:i A') . ' WAT' : strtoupper($item->status) }}
+              </span>
             </div>
             <span class="mono">{{ $item->created_at->diffForHumans() }}</span>
           </div>
@@ -42,7 +44,13 @@
               @csrf
               <textarea class="v-textarea mb-2" name="draft_content" rows="3">{{ $item->draft_content }}</textarea>
               <div class="flex items-center justify-between flex-wrap gap-2">
-                <div class="flex gap-2">
+                <div class="flex gap-2 items-center flex-wrap">
+                  <select class="v-select" name="channel" style="width:170px;padding:6px 10px;font-size:12.5px">
+                    <option value="whatsapp" {{ $item->channel === 'whatsapp' ? 'selected' : '' }}>WhatsApp</option>
+                    <option value="sms" {{ $item->channel === 'sms' ? 'selected' : '' }}>Africa's Talking SMS</option>
+                    <option value="email" {{ $item->channel === 'email' ? 'selected' : '' }}>MailBaby Email</option>
+                    <option value="instagram_dm" {{ $item->channel === 'instagram_dm' ? 'selected' : '' }}>IG DM (Manual)</option>
+                  </select>
                   <button class="v-btn success sm" type="submit" name="action" value="approve">✓ Approve &amp; Dispatch</button>
                   <button class="v-btn danger sm" type="submit" name="action" value="reject">Reject</button>
                 </div>

@@ -17,12 +17,14 @@ class ApprovalItem extends Model
         'status',
         'approved_by',
         'approved_at',
+        'scheduled_for',
     ];
 
     protected function casts(): array
     {
         return [
             'approved_at' => 'datetime',
+            'scheduled_for' => 'datetime',
         ];
     }
 

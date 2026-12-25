@@ -310,11 +310,15 @@ class DashboardController extends Controller
 
         $data = $request->validate([
             'action' => ['required', 'in:approve,reject'],
+            'channel' => ['nullable', 'in:whatsapp,sms,email,instagram_dm'],
             'draft_content' => ['nullable', 'string'],
         ]);
 
         if (!empty($data['draft_content'])) {
             $approval->draft_content = $data['draft_content'];
+        }
+        if (!empty($data['channel'])) {
+            $approval->channel = $data['channel'];
         }
 
         if ($data['action'] === 'reject') {
@@ -366,12 +370,36 @@ class DashboardController extends Controller
             $conv->update(['last_message_at' => now()]);
             $approval->lead->update(['last_contacted_at' => now(), 'stage' => $approval->lead->stage === 'paid' ? 'paid' : 'conversing']);
         } elseif ($approval->lead && $approval->channel === 'sms' && $approval->lead->phone) {
-            $send = $sender->sendSms($tenant, $approval->lead->phone, $approval->draft_content);
-            $deliveryNote = $send['simulated'] ? 'Simulated Q4I Sender SMS (add API key in Settings)' : ($send['ok'] ? 'Sent via Q4I Sender SMS' : 'SMS send failed — check logs');
+            $smsType = in_array($approval->type, ['outbound_pitch', 'cross_sell'], true) ? 'promotional' : 'transactional';
+            $send = $sender->sendSms($tenant, $approval->lead->phone, $approval->draft_content, $smsType);
+
+            if (($send['status'] ?? '') === 'scheduled') {
+                $approval->update([
+                    'status' => 'scheduled',
+                    'scheduled_for' => $send['scheduled_for'],
+                    'approved_by' => auth()->id(),
+                ]);
+
+                Q4iSenderService::recordActivity(
+                    tenant: $tenant,
+                    category: 'approval',
+                    title: "Scheduled Promo SMS: {$approval->title}",
+                    details: $send['note'] ?? 'Queued for 08:05 WAT.',
+                    leadId: $approval->lead_id,
+                    channel: 'sms',
+                    status: 'pending'
+                );
+
+                return back()->with('status', ($send['note'] ?? 'Scheduled promotional SMS for 08:05 WAT.'));
+            }
+
+            $deliveryNote = $send['simulated']
+                ? "Simulated Africa's Talking {$smsType} SMS (add API key in Settings)"
+                : ($send['ok'] ? "Sent via Africa's Talking ({$smsType} Sender ID)" : 'SMS send failed — check logs');
             $approval->lead->update(['last_contacted_at' => now(), 'stage' => $approval->lead->stage === 'paid' ? 'paid' : 'conversing']);
         } elseif ($approval->lead && $approval->channel === 'email' && $approval->lead->email) {
             $send = $sender->sendEmail($approval->lead->email, $approval->title, $approval->draft_content);
-            $deliveryNote = $send['simulated'] ? 'Logged Email (configure SMTP in .env)' : ($send['ok'] ? 'Sent via Email' : 'Email send failed — check logs');
+            $deliveryNote = $send['simulated'] ? 'Logged Email (configure MailBaby SMTP in .env)' : ($send['ok'] ? 'Sent via MailBaby SMTP' : 'Email send failed — check logs');
             $approval->lead->update(['last_contacted_at' => now(), 'stage' => $approval->lead->stage === 'paid' ? 'paid' : 'conversing']);
         }
 
@@ -631,11 +659,68 @@ class DashboardController extends Controller
         return back()->with('status', "Simulated {$payload['event_type']}: {$result['action_taken']}");
     }
 
-    public function settings(Request $request)
+    public function settings(Request $request, Q4iSenderService $sender)
     {
         $shell = $this->sharedShellData($request);
+        $promoWindowOpen = $sender->isPromoWindowOpen();
+        $nextPromoWindow = $sender->nextPromoWindowUtc()->timezone('Africa/Lagos')->format('M j, g:i A') . ' WAT';
 
-        return view('app.settings', $shell);
+        return view('app.settings', array_merge($shell, compact('promoWindowOpen', 'nextPromoWindow')));
+    }
+
+    public function testSms(Request $request, Q4iSenderService $sender)
+    {
+        $tenant = $this->activeTenant($request);
+        $data = $request->validate([
+            'phone' => ['required', 'string', 'max:40'],
+            'sms_type' => ['required', 'in:transactional,promotional'],
+        ]);
+
+        $msg = "Test from {$tenant->name} via Q4I Growth ({$data['sms_type']} route).";
+        $res = $sender->sendSms($tenant, $data['phone'], $msg, $data['sms_type']);
+
+        $summary = ($res['status'] ?? '') === 'scheduled'
+            ? ($res['note'] ?? 'Held for 08:05 WAT promo window.')
+            : (($res['simulated'] ?? false)
+                ? "Simulated {$data['sms_type']} SMS to {$res['to']} (Sender: {$res['sender_id']}). Paste your Africa's Talking API key to send live."
+                : ($res['ok'] ? "Live {$data['sms_type']} SMS dispatched to {$res['to']}!" : 'SMS failed: ' . ($res['error'] ?? 'unknown')));
+
+        Q4iSenderService::recordActivity(
+            tenant: $tenant,
+            category: 'system',
+            title: "Test SMS ({$data['sms_type']}) → {$data['phone']}",
+            details: $summary,
+            channel: 'sms',
+            status: $res['ok'] ? (($res['status'] ?? '') === 'scheduled' ? 'pending' : 'success') : 'failed'
+        );
+
+        return back()->with('status', $summary);
+    }
+
+    public function testEmail(Request $request, Q4iSenderService $sender)
+    {
+        $tenant = $this->activeTenant($request);
+        $data = $request->validate([
+            'email' => ['required', 'email', 'max:180'],
+        ]);
+
+        $body = "Hello from Q4I Growth ({$tenant->name})!\n\nYour MailBaby SMTP relay configuration is working cleanly.";
+        $res = $sender->sendEmail($data['email'], "Q4I Growth SMTP Test — {$tenant->name}", $body);
+
+        $summary = ($res['simulated'] ?? false)
+            ? "Test email logged locally ({$res['mailer']} mailer). Set MailBaby SMTP values in VPS .env to deliver externally."
+            : ($res['ok'] ? "Live test email sent to {$data['email']} via {$res['mailer']}!" : 'Email failed: ' . ($res['error'] ?? 'unknown'));
+
+        Q4iSenderService::recordActivity(
+            tenant: $tenant,
+            category: 'system',
+            title: "Test Email → {$data['email']}",
+            details: $summary,
+            channel: 'email',
+            status: $res['ok'] ? 'success' : 'failed'
+        );
+
+        return back()->with('status', $summary);
     }
 
     public function updateSettings(Request $request)
@@ -658,6 +743,9 @@ class DashboardController extends Controller
             'sender_api_url' => ['nullable', 'url', 'max:255'],
             'sender_api_key' => ['nullable', 'string', 'max:500'],
             'sender_id' => ['nullable', 'string', 'max:32'],
+            'at_username' => ['nullable', 'string', 'max:64'],
+            'at_sender_transactional' => ['nullable', 'string', 'max:32'],
+            'at_sender_promotional' => ['nullable', 'string', 'max:32'],
             'founder_alert_phone' => ['nullable', 'string', 'max:40'],
             'founder_alert_email' => ['nullable', 'email', 'max:180'],
             'external_crm_id' => ['nullable', 'string', 'max:100'],
@@ -676,8 +764,11 @@ class DashboardController extends Controller
             'whatsapp_waba_id' => $data['whatsapp_waba_id'],
             'whatsapp_display_number' => $data['whatsapp_display_number'],
             'whatsapp_verify_token' => $data['whatsapp_verify_token'],
-            'sender_api_url' => $data['sender_api_url'] ?? 'https://sender.q4iltd.com/api/v1/sms/send',
-            'sender_id' => $data['sender_id'] ?? 'Q4I',
+            'sender_api_url' => $data['sender_api_url'] ?? 'https://api.africastalking.com/version1/messaging',
+            'sender_id' => $data['sender_id'] ?? ($data['at_sender_transactional'] ?? 'Q4I'),
+            'at_username' => $data['at_username'] ?? 'q4gl-ml',
+            'at_sender_transactional' => $data['at_sender_transactional'] ?? null,
+            'at_sender_promotional' => $data['at_sender_promotional'] ?? null,
             'founder_alert_phone' => $data['founder_alert_phone'] ?? null,
             'founder_alert_email' => $data['founder_alert_email'] ?? null,
             'external_crm_id' => $data['external_crm_id'],

@@ -67,16 +67,21 @@
           <input class="v-input" type="password" name="whatsapp_access_token" placeholder="{{ $activeTenant->whatsapp_access_token ? '•••••••• Saved (encrypted)' : 'EAAG... permanent system user token' }}">
         </div>
 
-        <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px">
-          <span class="mono" style="color:var(--v-warning)">Q4I Sender Gateway (sender.q4iltd.com SMS / Outbound)</span>
+        <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <span class="mono" style="color:var(--v-warning)">Africa's Talking Direct SMS (Dual Sender ID)</span>
+          <span class="v-badge {{ ($promoWindowOpen ?? true) ? 'live' : 'sandbox' }}" style="font-size:10px">
+            Promo Window (8AM–8PM WAT): {{ ($promoWindowOpen ?? true) ? 'OPEN' : 'HOLD → ' . ($nextPromoWindow ?? '08:05 WAT') }}
+          </span>
         </div>
         <div class="v-grid-equal" style="gap:12px">
-          <div class="v-field"><label class="v-label">SMS API Endpoint</label><input class="v-input" type="url" name="sender_api_url" value="{{ old('sender_api_url', $activeTenant->sender_api_url ?: 'https://sender.q4iltd.com/api/v1/sms/send') }}"></div>
-          <div class="v-field"><label class="v-label">Sender ID</label><input class="v-input" name="sender_id" value="{{ old('sender_id', $activeTenant->sender_id ?: 'Q4I') }}" placeholder="Q4I"></div>
+          <div class="v-field"><label class="v-label">Africa's Talking Username</label><input class="v-input" name="at_username" value="{{ old('at_username', $activeTenant->at_username ?: 'q4gl-ml') }}" placeholder="q4gl-ml"></div>
+          <div class="v-field"><label class="v-label">API Endpoint</label><input class="v-input" type="url" name="sender_api_url" value="{{ old('sender_api_url', $activeTenant->sender_api_url ?: 'https://api.africastalking.com/version1/messaging') }}"></div>
+          <div class="v-field"><label class="v-label">Transactional Sender ID (24/7)</label><input class="v-input" name="at_sender_transactional" value="{{ old('at_sender_transactional', $activeTenant->at_sender_transactional) }}" placeholder="e.g. Q4I-TXN"></div>
+          <div class="v-field"><label class="v-label">Promotional Sender ID (8AM–8PM WAT)</label><input class="v-input" name="at_sender_promotional" value="{{ old('at_sender_promotional', $activeTenant->at_sender_promotional) }}" placeholder="e.g. Q4I-PROMO"></div>
         </div>
         <div class="v-field">
-          <label class="v-label">Q4I Sender API Key (encrypted)</label>
-          <input class="v-input" type="password" name="sender_api_key" placeholder="{{ $activeTenant->sender_api_key ? '•••••••• Saved (encrypted)' : 'Paste Bearer token from sender.q4iltd.com' }}">
+          <label class="v-label">Africa's Talking API Key (encrypted)</label>
+          <input class="v-input" type="password" name="sender_api_key" placeholder="{{ $activeTenant->sender_api_key ? '•••••••• Saved (encrypted)' : 'Paste your live Africa\'s Talking API key' }}">
         </div>
 
         <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px">
@@ -115,6 +120,30 @@
       </div>
 
       <div class="v-card mb-3 rv">
+        <div class="v-card-hd"><h3>Live Diagnostics: Test SMS &amp; Email</h3><span class="v-badge cyan">Verify Wiring</span></div>
+        <form method="POST" action="{{ route('app.settings.test-sms') }}" class="mb-3">
+          @csrf
+          <label class="v-label">Test Africa's Talking SMS</label>
+          <div class="flex gap-2 flex-wrap">
+            <input class="v-input" style="flex:1;min-width:130px" name="phone" placeholder="0803... or +234..." required>
+            <select class="v-select" style="width:135px" name="sms_type">
+              <option value="transactional">Transactional</option>
+              <option value="promotional">Promotional</option>
+            </select>
+            <button class="v-btn ghost sm" type="submit">Send Test</button>
+          </div>
+        </form>
+        <form method="POST" action="{{ route('app.settings.test-email') }}">
+          @csrf
+          <label class="v-label">Test MailBaby SMTP Email (<code>127.0.0.1:25</code>)</label>
+          <div class="flex gap-2">
+            <input class="v-input" type="email" name="email" placeholder="you@q4iltd.com" required>
+            <button class="v-btn ghost sm" type="submit">Send Test</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="v-card mb-3 rv">
         <div class="v-card-hd"><h3>Go Live: Clear Demo Data</h3><span class="v-badge danger">Production Reset</span></div>
         <p class="text-mute mb-3" style="font-size:13px">Wipes sample leads, threads, approvals, webhooks &amp; demo revenue for <strong>{{ $activeTenant->name }}</strong> while keeping your Product Brain &amp; API keys untouched.</p>
         <form method="POST" action="{{ route('app.settings.reset-demo') }}" onsubmit="return confirm('Clear ALL demo leads, conversations, webhooks, and sample revenue for {{ $activeTenant->name }}?')">
@@ -134,7 +163,10 @@ Meta WhatsApp Webhook Callback:
 {{ url('/api/v1/whatsapp/webhook') }}
 
 Daily Digest Cron:
-php artisan q4i:founder-digest</div>
+php artisan q4i:founder-digest
+
+Scheduled Promo SMS Cron (08:00–20:00 WAT):
+php artisan q4i:dispatch-scheduled-sms</div>
       </div>
     </div>
   </div>
