@@ -7,6 +7,7 @@ use App\Models\ApprovalItem;
 use App\Models\Conversation;
 use App\Models\Lead;
 use App\Models\Message;
+use App\Models\PlatformSetting;
 use App\Models\Tenant;
 use App\Services\CloserOrchestratorService;
 use App\Services\GeminiAgentService;
@@ -674,10 +675,73 @@ class DashboardController extends Controller
     public function settings(Request $request, Q4iSenderService $sender)
     {
         $shell = $this->sharedShellData($request);
+        $globalSettings = PlatformSetting::current();
+        $scope = $request->query('scope', 'global');
         $promoWindowOpen = $sender->isPromoWindowOpen();
         $nextPromoWindow = $sender->nextPromoWindowUtc()->timezone('Africa/Lagos')->format('M j, g:i A') . ' WAT';
 
-        return view('app.settings', array_merge($shell, compact('promoWindowOpen', 'nextPromoWindow')));
+        return view('app.settings', array_merge($shell, compact('globalSettings', 'scope', 'promoWindowOpen', 'nextPromoWindow')));
+    }
+
+    public function updateGlobalSettings(Request $request)
+    {
+        $global = PlatformSetting::current();
+        $data = $request->validate([
+            'ai_model_fast' => ['required', 'string', 'max:64'],
+            'ai_model_reasoning' => ['required', 'string', 'max:64'],
+            'gemini_api_key' => ['nullable', 'string', 'max:255'],
+            'at_username' => ['nullable', 'string', 'max:64'],
+            'at_api_url' => ['nullable', 'url', 'max:255'],
+            'at_api_key' => ['nullable', 'string', 'max:500'],
+            'at_sender_transactional' => ['nullable', 'string', 'max:32'],
+            'at_sender_promotional' => ['nullable', 'string', 'max:32'],
+            'whatsapp_waba_id' => ['nullable', 'string', 'max:64'],
+            'whatsapp_phone_number_id' => ['nullable', 'string', 'max:64'],
+            'whatsapp_display_number' => ['nullable', 'string', 'max:32'],
+            'whatsapp_verify_token' => ['nullable', 'string', 'max:128'],
+            'whatsapp_access_token' => ['nullable', 'string', 'max:1000'],
+            'founder_alert_phone' => ['nullable', 'string', 'max:40'],
+            'founder_alert_email' => ['nullable', 'email', 'max:180'],
+        ]);
+
+        $updates = [
+            'ai_model_fast' => $data['ai_model_fast'],
+            'ai_model_reasoning' => $data['ai_model_reasoning'],
+            'at_username' => $data['at_username'] ?: 'q4gl-ml',
+            'at_api_url' => $data['at_api_url'] ?: 'https://api.africastalking.com/version1/messaging',
+            'at_sender_transactional' => $data['at_sender_transactional'] ?? null,
+            'at_sender_promotional' => $data['at_sender_promotional'] ?? null,
+            'whatsapp_waba_id' => $data['whatsapp_waba_id'] ?? null,
+            'whatsapp_phone_number_id' => $data['whatsapp_phone_number_id'] ?? null,
+            'whatsapp_display_number' => $data['whatsapp_display_number'] ?? '+2349045936806',
+            'whatsapp_verify_token' => $data['whatsapp_verify_token'] ?? 'q4i_global_verify_2026',
+            'founder_alert_phone' => $data['founder_alert_phone'] ?? null,
+            'founder_alert_email' => $data['founder_alert_email'] ?? null,
+        ];
+
+        if (filled($data['gemini_api_key'] ?? null)) {
+            $updates['gemini_api_key'] = $data['gemini_api_key'];
+        }
+        if (filled($data['at_api_key'] ?? null)) {
+            $updates['at_api_key'] = $data['at_api_key'];
+        }
+        if (filled($data['whatsapp_access_token'] ?? null)) {
+            $updates['whatsapp_access_token'] = $data['whatsapp_access_token'];
+        }
+
+        $global->update($updates);
+
+        Q4iSenderService::recordActivity(
+            tenant: $this->activeTenant($request),
+            category: 'system',
+            title: 'Updated Global Q4I Platform Defaults',
+            details: 'Shared engine, Africa\'s Talking, WABA & Founder Alert defaults updated for all workspaces.',
+            channel: 'system',
+            status: 'success'
+        );
+
+        return redirect()->route('app.settings', ['scope' => 'global'])
+            ->with('status', 'Saved Global Q4I Defaults — all inheriting workspaces updated immediately!');
     }
 
     public function testSms(Request $request, Q4iSenderService $sender)
@@ -772,18 +836,18 @@ class DashboardController extends Controller
             'daily_outbound_cap' => $data['daily_outbound_cap'],
             'ai_model_fast' => $data['ai_model_fast'],
             'ai_model_reasoning' => $data['ai_model_reasoning'],
-            'whatsapp_phone_number_id' => $data['whatsapp_phone_number_id'],
-            'whatsapp_waba_id' => $data['whatsapp_waba_id'],
-            'whatsapp_display_number' => $data['whatsapp_display_number'],
-            'whatsapp_verify_token' => $data['whatsapp_verify_token'],
-            'sender_api_url' => $data['sender_api_url'] ?? 'https://api.africastalking.com/version1/messaging',
-            'sender_id' => $data['sender_id'] ?? ($data['at_sender_transactional'] ?? 'Q4I'),
-            'at_username' => $data['at_username'] ?? 'q4gl-ml',
+            'whatsapp_phone_number_id' => $data['whatsapp_phone_number_id'] ?? null,
+            'whatsapp_waba_id' => $data['whatsapp_waba_id'] ?? null,
+            'whatsapp_display_number' => $data['whatsapp_display_number'] ?? null,
+            'whatsapp_verify_token' => $data['whatsapp_verify_token'] ?? null,
+            'sender_api_url' => $data['sender_api_url'] ?? null,
+            'sender_id' => $data['sender_id'] ?? null,
+            'at_username' => $data['at_username'] ?? null,
             'at_sender_transactional' => $data['at_sender_transactional'] ?? null,
             'at_sender_promotional' => $data['at_sender_promotional'] ?? null,
             'founder_alert_phone' => $data['founder_alert_phone'] ?? null,
             'founder_alert_email' => $data['founder_alert_email'] ?? null,
-            'external_crm_id' => $data['external_crm_id'],
+            'external_crm_id' => $data['external_crm_id'] ?? null,
             'monthly_price_ngn' => $data['monthly_price_ngn'] ?? 0,
         ];
 

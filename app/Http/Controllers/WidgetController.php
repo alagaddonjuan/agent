@@ -12,7 +12,7 @@ class WidgetController extends Controller
         $endpoint = url("/api/v1/widget/{$tenant->slug}/message");
         $brand = addslashes($tenant->name);
         $hook = addslashes($tenant->product_brain['offer_hook'] ?? 'Ask anything — or jump straight into WhatsApp.');
-        $waDigits = preg_replace('/\D+/', '', (string) ($tenant->whatsapp_display_number ?: '2349045936806'));
+        $waDigits = preg_replace('/\D+/', '', $tenant->effectiveWhatsAppDisplayNumber());
         $waDefault = "https://wa.me/{$waDigits}?text=" . rawurlencode("Hi {$tenant->name}! I'm chatting from your website.");
 
         $js = <<<JS

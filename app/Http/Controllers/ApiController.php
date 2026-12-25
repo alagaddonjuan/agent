@@ -54,7 +54,9 @@ class ApiController extends Controller
         $challenge = $request->query('hub_challenge', $request->query('hub.challenge'));
 
         if ($mode === 'subscribe' && $token) {
+            $globalVerify = \App\Models\PlatformSetting::current()->whatsapp_verify_token;
             $matched = Tenant::where('whatsapp_verify_token', $token)->exists()
+                || ($globalVerify && hash_equals($globalVerify, $token))
                 || $token === config('valtora.crm_api_token');
 
             if ($matched) {

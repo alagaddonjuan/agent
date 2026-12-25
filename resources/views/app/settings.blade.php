@@ -3,127 +3,202 @@
 @section('heading')
   Workspaces &amp; <span class="it">API</span> Keys
 @endsection
-@section('subheading', 'Admin-only engine keys, Q4I Sender (SMS/Email), Meta WABA, Founder Progress Alerts & multi-tenant provisioning')
+@section('subheading', 'Configure Global Q4I Defaults once for all products, or override individual workspaces for future CRM clients')
 
 @section('content')
+  <div class="flex items-center justify-between flex-wrap gap-3 mb-3 rv">
+    <div class="v-tabs">
+      <a href="{{ route('app.settings', ['scope' => 'global']) }}" class="{{ ($scope ?? 'global') === 'global' ? 'active' : '' }}">Global Q4I Defaults (All Workspaces)</a>
+      <a href="{{ route('app.settings', ['scope' => 'workspace']) }}" class="{{ ($scope ?? 'global') === 'workspace' ? 'active' : '' }}">{{ $activeTenant->name }} Overrides</a>
+    </div>
+    <span class="v-badge {{ ($promoWindowOpen ?? true) ? 'live' : 'sandbox' }}">
+      Promo Window (8AM–8PM WAT): {{ ($promoWindowOpen ?? true) ? 'OPEN' : 'HOLD → ' . ($nextPromoWindow ?? '08:05 WAT') }}
+    </span>
+  </div>
+
   <div class="v-grid-2">
-    <div class="v-card rv">
-      <div class="v-card-hd"><h3>{{ $activeTenant->name }} — Configuration</h3><span class="v-badge {{ $activeTenant->status === 'live' ? 'live' : 'sandbox' }}">{{ strtoupper($activeTenant->status) }}</span></div>
-      <form method="POST" action="{{ route('app.settings.update') }}">
-        @csrf
-        <div class="v-grid-equal" style="gap:12px">
-          <div class="v-field"><label class="v-label">Workspace Name</label><input class="v-input" name="name" value="{{ old('name', $activeTenant->name) }}" required></div>
-          <div class="v-field"><label class="v-label">Product URL</label><input class="v-input" type="url" name="product_url" value="{{ old('product_url', $activeTenant->product_url) }}" required></div>
-          <div class="v-field"><label class="v-label">Status</label>
-            <select class="v-select" name="status">
-              <option value="live" {{ $activeTenant->status === 'live' ? 'selected' : '' }}>Live</option>
-              <option value="sandbox" {{ $activeTenant->status === 'sandbox' ? 'selected' : '' }}>Sandbox</option>
-              <option value="paused" {{ $activeTenant->status === 'paused' ? 'selected' : '' }}>Paused</option>
-            </select>
+    @if(($scope ?? 'global') === 'global')
+      <div class="v-card rv">
+        <div class="v-card-hd">
+          <div>
+            <h3>Global Q4I Platform Defaults</h3>
+            <span class="mono">Applies automatically to Social Commerce, Eventio &amp; every new workspace</span>
           </div>
-          <div class="v-field"><label class="v-label">Currency / Daily Cap</label>
-            <div class="flex gap-2">
-              <input class="v-input" style="width:90px" name="currency" value="{{ old('currency', $activeTenant->currency) }}" required>
-              <input class="v-input" type="number" name="daily_outbound_cap" value="{{ old('daily_outbound_cap', $activeTenant->daily_outbound_cap) }}" min="1" max="1000" required>
+          <span class="v-badge live">Shared</span>
+        </div>
+
+        <form method="POST" action="{{ route('app.settings.global') }}">
+          @csrf
+
+          <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:6px 0 10px">
+            <span class="mono" style="color:#c4b5fd">✦ Q4I Neural Engine (Admin-Only Shared Key)</span>
+          </div>
+          <div class="v-grid-equal" style="gap:12px">
+            <div class="v-field"><label class="v-label">Default Fast Closer Profile</label>
+              <select class="v-select" name="ai_model_fast">
+                <option value="gemini-3.6-flash" {{ $globalSettings->ai_model_fast === 'gemini-3.6-flash' ? 'selected' : '' }}>Q4I Fast Core (Low Latency)</option>
+                <option value="gemini-3.5-flash-lite" {{ $globalSettings->ai_model_fast === 'gemini-3.5-flash-lite' ? 'selected' : '' }}>Q4I Lite Core (High Volume)</option>
+                <option value="gemini-4-hydrogen" {{ $globalSettings->ai_model_fast === 'gemini-4-hydrogen' ? 'selected' : '' }}>Q4I Deep Core (Complex Deals)</option>
+              </select>
+            </div>
+            <div class="v-field"><label class="v-label">Default Scoring Profile</label>
+              <select class="v-select" name="ai_model_reasoning">
+                <option value="gemini-3.6-flash" {{ $globalSettings->ai_model_reasoning === 'gemini-3.6-flash' ? 'selected' : '' }}>Q4I Reasoning Core</option>
+                <option value="gemini-4-hydrogen" {{ $globalSettings->ai_model_reasoning === 'gemini-4-hydrogen' ? 'selected' : '' }}>Q4I Deep Core</option>
+                <option value="gemini-3.5-flash-lite" {{ $globalSettings->ai_model_reasoning === 'gemini-3.5-flash-lite' ? 'selected' : '' }}>Q4I Lite Core</option>
+              </select>
             </div>
           </div>
-        </div>
-
-        <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px">
-          <span class="mono" style="color:#c4b5fd">✦ Q4I Neural Engine (Admin-Only Provider Key)</span>
-        </div>
-        <div class="v-grid-equal" style="gap:12px">
-          <div class="v-field"><label class="v-label">Real-Time Closer Profile</label>
-            <select class="v-select" name="ai_model_fast">
-              <option value="gemini-3.6-flash" {{ $activeTenant->ai_model_fast === 'gemini-3.6-flash' ? 'selected' : '' }}>Q4I Fast Core (Low Latency)</option>
-              <option value="gemini-3.5-flash-lite" {{ $activeTenant->ai_model_fast === 'gemini-3.5-flash-lite' ? 'selected' : '' }}>Q4I Lite Core (High Volume)</option>
-              <option value="gemini-4-hydrogen" {{ $activeTenant->ai_model_fast === 'gemini-4-hydrogen' ? 'selected' : '' }}>Q4I Deep Core (Complex Deals)</option>
-            </select>
+          <div class="v-field">
+            <label class="v-label">Global Upstream Engine API Key (encrypted — shared across all Q4I apps)</label>
+            <input class="v-input" type="password" name="gemini_api_key" placeholder="{{ $globalSettings->gemini_api_key ? '•••••••• Saved (encrypted)' : 'Paste your provider API key once here' }}">
           </div>
-          <div class="v-field"><label class="v-label">Signal Scoring Profile</label>
-            <select class="v-select" name="ai_model_reasoning">
-              <option value="gemini-3.6-flash" {{ $activeTenant->ai_model_reasoning === 'gemini-3.6-flash' ? 'selected' : '' }}>Q4I Reasoning Core</option>
-              <option value="gemini-4-hydrogen" {{ $activeTenant->ai_model_reasoning === 'gemini-4-hydrogen' ? 'selected' : '' }}>Q4I Deep Core</option>
-              <option value="gemini-3.5-flash-lite" {{ $activeTenant->ai_model_reasoning === 'gemini-3.5-flash-lite' ? 'selected' : '' }}>Q4I Lite Core</option>
-            </select>
+
+          <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px">
+            <span class="mono" style="color:var(--v-warning)">Africa's Talking Global SMS (Dual Sender ID)</span>
           </div>
-        </div>
-        <div class="v-field">
-          <label class="v-label">Upstream Engine API Key (encrypted — hidden from public &amp; clients)</label>
-          <input class="v-input" type="password" name="gemini_api_key" placeholder="{{ $activeTenant->gemini_api_key ? '•••••••• Saved (encrypted)' : 'Paste provider API key (or set GEMINI_API_KEY in .env)' }}">
-        </div>
+          <div class="v-grid-equal" style="gap:12px">
+            <div class="v-field"><label class="v-label">Username</label><input class="v-input" name="at_username" value="{{ old('at_username', $globalSettings->at_username ?: 'q4gl-ml') }}" placeholder="q4gl-ml"></div>
+            <div class="v-field"><label class="v-label">API Endpoint</label><input class="v-input" type="url" name="at_api_url" value="{{ old('at_api_url', $globalSettings->at_api_url ?: 'https://api.africastalking.com/version1/messaging') }}"></div>
+            <div class="v-field"><label class="v-label">Transactional Sender ID (24/7)</label><input class="v-input" name="at_sender_transactional" value="{{ old('at_sender_transactional', $globalSettings->at_sender_transactional) }}" placeholder="e.g. Q4I-TXN"></div>
+            <div class="v-field"><label class="v-label">Promotional Sender ID (8AM–8PM WAT)</label><input class="v-input" name="at_sender_promotional" value="{{ old('at_sender_promotional', $globalSettings->at_sender_promotional) }}" placeholder="e.g. Q4I-PROMO"></div>
+          </div>
+          <div class="v-field">
+            <label class="v-label">Global Africa's Talking API Key (encrypted)</label>
+            <input class="v-input" type="password" name="at_api_key" placeholder="{{ $globalSettings->at_api_key ? '•••••••• Saved (encrypted)' : 'Paste your Africa\'s Talking API key once here' }}">
+          </div>
 
-        <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px">
-          <span class="mono" style="color:var(--v-success)">Meta WhatsApp Business Cloud API (Dedicated Growth Number)</span>
-        </div>
-        <div class="v-grid-equal" style="gap:12px">
-          <div class="v-field"><label class="v-label">Phone Number ID</label><input class="v-input" name="whatsapp_phone_number_id" value="{{ old('whatsapp_phone_number_id', $activeTenant->whatsapp_phone_number_id) }}" placeholder="Meta phone_number_id"></div>
-          <div class="v-field"><label class="v-label">WABA ID</label><input class="v-input" name="whatsapp_waba_id" value="{{ old('whatsapp_waba_id', $activeTenant->whatsapp_waba_id) }}" placeholder="WhatsApp Business Account ID"></div>
-          <div class="v-field"><label class="v-label">Display WhatsApp Number</label><input class="v-input" name="whatsapp_display_number" value="{{ old('whatsapp_display_number', $activeTenant->whatsapp_display_number) }}" placeholder="+2349045936806"></div>
-          <div class="v-field"><label class="v-label">Webhook Verify Token</label><input class="v-input" name="whatsapp_verify_token" value="{{ old('whatsapp_verify_token', $activeTenant->whatsapp_verify_token) }}"></div>
-        </div>
-        <div class="v-field">
-          <label class="v-label">Meta Access Token (encrypted)</label>
-          <input class="v-input" type="password" name="whatsapp_access_token" placeholder="{{ $activeTenant->whatsapp_access_token ? '•••••••• Saved (encrypted)' : 'EAAG... permanent system user token' }}">
-        </div>
+          <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px">
+            <span class="mono" style="color:var(--v-success)">Global Meta WhatsApp Business Cloud API Defaults</span>
+          </div>
+          <div class="v-grid-equal" style="gap:12px">
+            <div class="v-field"><label class="v-label">Default Phone Number ID</label><input class="v-input" name="whatsapp_phone_number_id" value="{{ old('whatsapp_phone_number_id', $globalSettings->whatsapp_phone_number_id) }}" placeholder="Meta phone_number_id"></div>
+            <div class="v-field"><label class="v-label">Default WABA ID</label><input class="v-input" name="whatsapp_waba_id" value="{{ old('whatsapp_waba_id', $globalSettings->whatsapp_waba_id) }}" placeholder="WhatsApp Business Account ID"></div>
+            <div class="v-field"><label class="v-label">Default Display Number</label><input class="v-input" name="whatsapp_display_number" value="{{ old('whatsapp_display_number', $globalSettings->whatsapp_display_number ?: '+2349045936806') }}"></div>
+            <div class="v-field"><label class="v-label">Global Verify Token</label><input class="v-input" name="whatsapp_verify_token" value="{{ old('whatsapp_verify_token', $globalSettings->whatsapp_verify_token ?: 'q4i_global_verify_2026') }}"></div>
+          </div>
+          <div class="v-field">
+            <label class="v-label">Global Meta Access Token (encrypted)</label>
+            <input class="v-input" type="password" name="whatsapp_access_token" placeholder="{{ $globalSettings->whatsapp_access_token ? '•••••••• Saved (encrypted)' : 'EAAG... permanent system user token' }}">
+          </div>
 
-        <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-          <span class="mono" style="color:var(--v-warning)">Africa's Talking Direct SMS (Dual Sender ID)</span>
-          <span class="v-badge {{ ($promoWindowOpen ?? true) ? 'live' : 'sandbox' }}" style="font-size:10px">
-            Promo Window (8AM–8PM WAT): {{ ($promoWindowOpen ?? true) ? 'OPEN' : 'HOLD → ' . ($nextPromoWindow ?? '08:05 WAT') }}
-          </span>
-        </div>
-        <div class="v-grid-equal" style="gap:12px">
-          <div class="v-field"><label class="v-label">Africa's Talking Username</label><input class="v-input" name="at_username" value="{{ old('at_username', $activeTenant->at_username ?: 'q4gl-ml') }}" placeholder="q4gl-ml"></div>
-          <div class="v-field"><label class="v-label">API Endpoint</label><input class="v-input" type="url" name="sender_api_url" value="{{ old('sender_api_url', $activeTenant->sender_api_url ?: 'https://api.africastalking.com/version1/messaging') }}"></div>
-          <div class="v-field"><label class="v-label">Transactional Sender ID (24/7)</label><input class="v-input" name="at_sender_transactional" value="{{ old('at_sender_transactional', $activeTenant->at_sender_transactional) }}" placeholder="e.g. Q4I-TXN"></div>
-          <div class="v-field"><label class="v-label">Promotional Sender ID (8AM–8PM WAT)</label><input class="v-input" name="at_sender_promotional" value="{{ old('at_sender_promotional', $activeTenant->at_sender_promotional) }}" placeholder="e.g. Q4I-PROMO"></div>
-        </div>
-        <div class="v-field">
-          <label class="v-label">Africa's Talking API Key (encrypted)</label>
-          <input class="v-input" type="password" name="sender_api_key" placeholder="{{ $activeTenant->sender_api_key ? '•••••••• Saved (encrypted)' : 'Paste your live Africa\'s Talking API key' }}">
-        </div>
+          <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px">
+            <span class="mono" style="color:var(--v-cyan)">Global Founder Daily Progress Alerts</span>
+          </div>
+          <div class="v-grid-equal" style="gap:12px">
+            <div class="v-field"><label class="v-label">Alert WhatsApp / SMS Phone</label><input class="v-input" name="founder_alert_phone" value="{{ old('founder_alert_phone', $globalSettings->founder_alert_phone) }}" placeholder="+23480..."></div>
+            <div class="v-field"><label class="v-label">Alert Email</label><input class="v-input" type="email" name="founder_alert_email" value="{{ old('founder_alert_email', $globalSettings->founder_alert_email) }}" placeholder="founder@q4iltd.com"></div>
+          </div>
 
-        <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px">
-          <span class="mono" style="color:var(--v-cyan)">Founder Daily Progress Alerts</span>
-        </div>
-        <div class="v-grid-equal" style="gap:12px">
-          <div class="v-field"><label class="v-label">Alert WhatsApp / SMS Phone</label><input class="v-input" name="founder_alert_phone" value="{{ old('founder_alert_phone', $activeTenant->founder_alert_phone) }}" placeholder="+23480..."></div>
-          <div class="v-field"><label class="v-label">Alert Email</label><input class="v-input" type="email" name="founder_alert_email" value="{{ old('founder_alert_email', $activeTenant->founder_alert_email) }}" placeholder="founder@q4iltd.com"></div>
-        </div>
-
-        <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px">
-          <span class="mono" style="color:var(--v-mute)">CRM Resale Metadata (crm.q4iltd.com Ready)</span>
-        </div>
-        <div class="v-grid-equal" style="gap:12px">
-          <div class="v-field"><label class="v-label">External CRM Tenant ID</label><input class="v-input" name="external_crm_id" value="{{ old('external_crm_id', $activeTenant->external_crm_id) }}"></div>
-          <div class="v-field"><label class="v-label">Monthly AaaS Fee (₦)</label><input class="v-input" type="number" step="0.01" name="monthly_price_ngn" value="{{ old('monthly_price_ngn', $activeTenant->monthly_price_ngn) }}"></div>
-        </div>
-
-        <button class="v-btn" type="submit" data-mag>Save Workspace Settings</button>
-      </form>
-    </div>
-
-    <div>
-      <div class="v-card mb-3 rv">
-        <div class="v-card-hd"><h3>Create New Workspace</h3><span class="v-badge cyan">Multi-Tenant AaaS</span></div>
-        <p class="text-mute mb-3" style="font-size:13px">Add <strong>host.q4iltd.com</strong>, <strong>crm.q4iltd.com</strong>, <strong>pay.q4iltd.com/gateway</strong>, or an external paying client in seconds.</p>
-        <form method="POST" action="{{ route('app.tenants.store') }}">
-          @csrf
-          <div class="v-field"><label class="v-label">Workspace Name *</label><input class="v-input" name="name" placeholder="e.g. Q4I Hosting" required></div>
-          <div class="v-field"><label class="v-label">Slug (optional)</label><input class="v-input" name="slug" placeholder="e.g. hosting"></div>
-          <div class="v-field"><label class="v-label">Product Website URL *</label><input class="v-input" type="url" name="product_url" placeholder="https://host.q4iltd.com" required></div>
-          <div class="v-field"><label class="v-label">Monthly Price (₦)</label><input class="v-input" type="number" name="monthly_price_ngn" value="75000"></div>
-          <div class="v-field"><label class="v-label">External CRM ID</label><input class="v-input" name="external_crm_id" placeholder="crm_client_..."></div>
-          <button class="v-btn ai" style="width:100%" type="submit" data-mag>+ Provision Workspace</button>
+          <button class="v-btn" type="submit" data-mag>Save Global Q4I Defaults</button>
         </form>
       </div>
+    @else
+      <div class="v-card rv">
+        <div class="v-card-hd">
+          <div>
+            <h3>{{ $activeTenant->name }} — Workspace Overrides</h3>
+            <span class="mono">Leave any API field blank to inherit from Global Q4I Defaults</span>
+          </div>
+          <span class="v-badge {{ $activeTenant->status === 'live' ? 'live' : 'sandbox' }}">{{ strtoupper($activeTenant->status) }}</span>
+        </div>
 
+        <form method="POST" action="{{ route('app.settings.update') }}">
+          @csrf
+          <div class="v-grid-equal" style="gap:12px">
+            <div class="v-field"><label class="v-label">Workspace Name</label><input class="v-input" name="name" value="{{ old('name', $activeTenant->name) }}" required></div>
+            <div class="v-field"><label class="v-label">Product URL</label><input class="v-input" type="url" name="product_url" value="{{ old('product_url', $activeTenant->product_url) }}" required></div>
+            <div class="v-field"><label class="v-label">Status</label>
+              <select class="v-select" name="status">
+                <option value="live" {{ $activeTenant->status === 'live' ? 'selected' : '' }}>Live</option>
+                <option value="sandbox" {{ $activeTenant->status === 'sandbox' ? 'selected' : '' }}>Sandbox</option>
+                <option value="paused" {{ $activeTenant->status === 'paused' ? 'selected' : '' }}>Paused</option>
+              </select>
+            </div>
+            <div class="v-field"><label class="v-label">Currency / Daily Cap</label>
+              <div class="flex gap-2">
+                <input class="v-input" style="width:90px" name="currency" value="{{ old('currency', $activeTenant->currency) }}" required>
+                <input class="v-input" type="number" name="daily_outbound_cap" value="{{ old('daily_outbound_cap', $activeTenant->daily_outbound_cap) }}" min="1" max="1000" required>
+              </div>
+            </div>
+          </div>
+
+          <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px" class="flex items-center justify-between">
+            <span class="mono" style="color:#c4b5fd">✦ Q4I Neural Engine Override</span>
+            <span class="v-badge {{ $activeTenant->gemini_api_key ? 'ai' : 'cyan' }}" style="font-size:10px">{{ $activeTenant->gemini_api_key ? 'Custom Key' : 'Inheriting Global' }}</span>
+          </div>
+          <div class="v-grid-equal" style="gap:12px">
+            <div class="v-field"><label class="v-label">Fast Closer Profile</label>
+              <select class="v-select" name="ai_model_fast">
+                <option value="gemini-3.6-flash" {{ $activeTenant->ai_model_fast === 'gemini-3.6-flash' ? 'selected' : '' }}>Q4I Fast Core</option>
+                <option value="gemini-3.5-flash-lite" {{ $activeTenant->ai_model_fast === 'gemini-3.5-flash-lite' ? 'selected' : '' }}>Q4I Lite Core</option>
+                <option value="gemini-4-hydrogen" {{ $activeTenant->ai_model_fast === 'gemini-4-hydrogen' ? 'selected' : '' }}>Q4I Deep Core</option>
+              </select>
+            </div>
+            <div class="v-field"><label class="v-label">Scoring Profile</label>
+              <select class="v-select" name="ai_model_reasoning">
+                <option value="gemini-3.6-flash" {{ $activeTenant->ai_model_reasoning === 'gemini-3.6-flash' ? 'selected' : '' }}>Q4I Reasoning Core</option>
+                <option value="gemini-4-hydrogen" {{ $activeTenant->ai_model_reasoning === 'gemini-4-hydrogen' ? 'selected' : '' }}>Q4I Deep Core</option>
+                <option value="gemini-3.5-flash-lite" {{ $activeTenant->ai_model_reasoning === 'gemini-3.5-flash-lite' ? 'selected' : '' }}>Q4I Lite Core</option>
+              </select>
+            </div>
+          </div>
+          <div class="v-field">
+            <label class="v-label">Custom Engine API Key (optional)</label>
+            <input class="v-input" type="password" name="gemini_api_key" placeholder="{{ $activeTenant->gemini_api_key ? '•••••••• Custom override saved' : 'Leave blank to inherit Global Q4I key' }}">
+          </div>
+
+          <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px" class="flex items-center justify-between">
+            <span class="mono" style="color:var(--v-warning)">Africa's Talking Override</span>
+            <span class="v-badge {{ $activeTenant->sender_api_key ? 'sandbox' : 'cyan' }}" style="font-size:10px">{{ $activeTenant->sender_api_key ? 'Custom Key' : 'Inheriting Global' }}</span>
+          </div>
+          <div class="v-grid-equal" style="gap:12px">
+            <div class="v-field"><label class="v-label">Username Override</label><input class="v-input" name="at_username" value="{{ old('at_username', $activeTenant->at_username) }}" placeholder="Inherits: {{ $globalSettings->at_username ?: 'q4gl-ml' }}"></div>
+            <div class="v-field"><label class="v-label">API Endpoint Override</label><input class="v-input" type="url" name="sender_api_url" value="{{ old('sender_api_url', $activeTenant->sender_api_url) }}" placeholder="Inherits Global URL"></div>
+            <div class="v-field"><label class="v-label">Transactional Sender ID</label><input class="v-input" name="at_sender_transactional" value="{{ old('at_sender_transactional', $activeTenant->at_sender_transactional) }}" placeholder="Inherits: {{ $globalSettings->at_sender_transactional ?: '(default)' }}"></div>
+            <div class="v-field"><label class="v-label">Promotional Sender ID</label><input class="v-input" name="at_sender_promotional" value="{{ old('at_sender_promotional', $activeTenant->at_sender_promotional) }}" placeholder="Inherits: {{ $globalSettings->at_sender_promotional ?: '(default)' }}"></div>
+          </div>
+          <div class="v-field">
+            <label class="v-label">Custom Africa's Talking API Key (optional)</label>
+            <input class="v-input" type="password" name="sender_api_key" placeholder="{{ $activeTenant->sender_api_key ? '•••••••• Custom override saved' : 'Leave blank to inherit Global AT key' }}">
+          </div>
+
+          <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px" class="flex items-center justify-between">
+            <span class="mono" style="color:var(--v-success)">Meta WhatsApp Override</span>
+            <span class="v-badge {{ $activeTenant->whatsapp_phone_number_id ? 'live' : 'cyan' }}" style="font-size:10px">{{ $activeTenant->whatsapp_phone_number_id ? 'Custom Number' : 'Inheriting Global' }}</span>
+          </div>
+          <div class="v-grid-equal" style="gap:12px">
+            <div class="v-field"><label class="v-label">Phone Number ID</label><input class="v-input" name="whatsapp_phone_number_id" value="{{ old('whatsapp_phone_number_id', $activeTenant->whatsapp_phone_number_id) }}" placeholder="Inherits Global"></div>
+            <div class="v-field"><label class="v-label">WABA ID</label><input class="v-input" name="whatsapp_waba_id" value="{{ old('whatsapp_waba_id', $activeTenant->whatsapp_waba_id) }}" placeholder="Inherits Global"></div>
+            <div class="v-field"><label class="v-label">Display Number</label><input class="v-input" name="whatsapp_display_number" value="{{ old('whatsapp_display_number', $activeTenant->whatsapp_display_number) }}" placeholder="Inherits: {{ $globalSettings->whatsapp_display_number }}"></div>
+            <div class="v-field"><label class="v-label">Verify Token</label><input class="v-input" name="whatsapp_verify_token" value="{{ old('whatsapp_verify_token', $activeTenant->whatsapp_verify_token) }}"></div>
+          </div>
+          <div class="v-field">
+            <label class="v-label">Custom Meta Access Token (optional)</label>
+            <input class="v-input" type="password" name="whatsapp_access_token" placeholder="{{ $activeTenant->whatsapp_access_token ? '•••••••• Custom override saved' : 'Leave blank to inherit Global token' }}">
+          </div>
+
+          <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px">
+            <span class="mono" style="color:var(--v-cyan)">Founder Alert &amp; CRM Resale Overrides</span>
+          </div>
+          <div class="v-grid-equal" style="gap:12px">
+            <div class="v-field"><label class="v-label">Alert Phone Override</label><input class="v-input" name="founder_alert_phone" value="{{ old('founder_alert_phone', $activeTenant->founder_alert_phone) }}" placeholder="Inherits: {{ $globalSettings->founder_alert_phone ?: '(unset)' }}"></div>
+            <div class="v-field"><label class="v-label">Alert Email Override</label><input class="v-input" type="email" name="founder_alert_email" value="{{ old('founder_alert_email', $activeTenant->founder_alert_email) }}" placeholder="Inherits: {{ $globalSettings->founder_alert_email ?: '(unset)' }}"></div>
+            <div class="v-field"><label class="v-label">External CRM Tenant ID</label><input class="v-input" name="external_crm_id" value="{{ old('external_crm_id', $activeTenant->external_crm_id) }}"></div>
+            <div class="v-field"><label class="v-label">Monthly AaaS Fee (₦)</label><input class="v-input" type="number" step="0.01" name="monthly_price_ngn" value="{{ old('monthly_price_ngn', $activeTenant->monthly_price_ngn) }}"></div>
+          </div>
+
+          <button class="v-btn" type="submit" data-mag>Save {{ $activeTenant->name }} Overrides</button>
+        </form>
+      </div>
+    @endif
+
+    <div>
       <div class="v-card mb-3 rv">
         <div class="v-card-hd"><h3>Live Diagnostics: Test SMS &amp; Email</h3><span class="v-badge cyan">Verify Wiring</span></div>
         <form method="POST" action="{{ route('app.settings.test-sms') }}" class="mb-3">
           @csrf
-          <label class="v-label">Test Africa's Talking SMS</label>
+          <label class="v-label">Test Africa's Talking SMS (uses {{ $activeTenant->sender_api_key ? 'workspace override' : 'Global Default' }})</label>
           <div class="flex gap-2 flex-wrap">
             <input class="v-input" style="flex:1;min-width:130px" name="phone" placeholder="0803... or +234..." required>
             <select class="v-select" style="width:135px" name="sms_type">
@@ -140,6 +215,20 @@
             <input class="v-input" type="email" name="email" placeholder="you@q4iltd.com" required>
             <button class="v-btn ghost sm" type="submit">Send Test</button>
           </div>
+        </form>
+      </div>
+
+      <div class="v-card mb-3 rv">
+        <div class="v-card-hd"><h3>Create New Workspace</h3><span class="v-badge cyan">Multi-Tenant AaaS</span></div>
+        <p class="text-mute mb-3" style="font-size:13px">New workspaces automatically inherit all <strong>Global Q4I Defaults</strong> until overridden.</p>
+        <form method="POST" action="{{ route('app.tenants.store') }}">
+          @csrf
+          <div class="v-field"><label class="v-label">Workspace Name *</label><input class="v-input" name="name" placeholder="e.g. Q4I Hosting" required></div>
+          <div class="v-field"><label class="v-label">Slug (optional)</label><input class="v-input" name="slug" placeholder="e.g. hosting"></div>
+          <div class="v-field"><label class="v-label">Product Website URL *</label><input class="v-input" type="url" name="product_url" placeholder="https://host.q4iltd.com" required></div>
+          <div class="v-field"><label class="v-label">Monthly Price (₦)</label><input class="v-input" type="number" name="monthly_price_ngn" value="75000"></div>
+          <div class="v-field"><label class="v-label">External CRM ID</label><input class="v-input" name="external_crm_id" placeholder="crm_client_..."></div>
+          <button class="v-btn ai" style="width:100%" type="submit" data-mag>+ Provision Workspace</button>
         </form>
       </div>
 

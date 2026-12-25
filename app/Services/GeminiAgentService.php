@@ -18,7 +18,7 @@ class GeminiAgentService
     {
         $brain = $tenant->product_brain ?? [];
         $apiKey = $tenant->effectiveGeminiKey();
-        $model = $tenant->ai_model_reasoning ?: config('valtora.gemini.model_reasoning', 'gemini-3.6-flash');
+        $model = $tenant->effectiveAiModelReasoning();
 
         if ($apiKey) {
             $systemInstruction = $this->buildScoringSystemInstruction($tenant, $brain);
@@ -79,7 +79,7 @@ class GeminiAgentService
     ): array {
         $brain = $tenant->product_brain ?? [];
         $apiKey = $tenant->effectiveGeminiKey();
-        $model = $tenant->ai_model_fast ?: config('valtora.gemini.model_fast', 'gemini-3.6-flash');
+        $model = $tenant->effectiveAiModelFast();
 
         if ($apiKey) {
             $systemInstruction = $this->buildCloserSystemInstruction($tenant, $brain, $lead);

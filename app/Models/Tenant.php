@@ -90,14 +90,98 @@ class Tenant extends Model
         return $this->hasMany(AgentActivity::class)->latest();
     }
 
-    public function isSenderLive(): bool
-    {
-        return filled($this->sender_api_key);
-    }
-
     public function effectiveGeminiKey(): ?string
     {
-        return $this->gemini_api_key ?: config('valtora.gemini.api_key') ?: null;
+        return $this->gemini_api_key
+            ?: PlatformSetting::current()->gemini_api_key
+            ?: config('valtora.gemini.api_key')
+            ?: null;
+    }
+
+    public function effectiveAiModelFast(): string
+    {
+        return $this->ai_model_fast
+            ?: PlatformSetting::current()->ai_model_fast
+            ?: config('valtora.gemini.model_fast', 'gemini-3.6-flash');
+    }
+
+    public function effectiveAiModelReasoning(): string
+    {
+        return $this->ai_model_reasoning
+            ?: PlatformSetting::current()->ai_model_reasoning
+            ?: config('valtora.gemini.model_reasoning', 'gemini-3.6-flash');
+    }
+
+    public function effectiveAtUsername(): string
+    {
+        return trim((string) ($this->at_username ?: PlatformSetting::current()->at_username ?: 'q4gl-ml'));
+    }
+
+    public function effectiveAtApiKey(): ?string
+    {
+        return $this->sender_api_key ?: PlatformSetting::current()->at_api_key ?: null;
+    }
+
+    public function effectiveAtApiUrl(): string
+    {
+        return trim((string) (
+            $this->sender_api_url
+            ?: PlatformSetting::current()->at_api_url
+            ?: 'https://api.africastalking.com/version1/messaging'
+        ));
+    }
+
+    public function effectiveAtSenderTransactional(): ?string
+    {
+        return $this->at_sender_transactional
+            ?: PlatformSetting::current()->at_sender_transactional
+            ?: $this->sender_id
+            ?: null;
+    }
+
+    public function effectiveAtSenderPromotional(): ?string
+    {
+        return $this->at_sender_promotional
+            ?: PlatformSetting::current()->at_sender_promotional
+            ?: $this->sender_id
+            ?: null;
+    }
+
+    public function effectiveWhatsAppPhoneNumberId(): ?string
+    {
+        return $this->whatsapp_phone_number_id
+            ?: PlatformSetting::current()->whatsapp_phone_number_id
+            ?: null;
+    }
+
+    public function effectiveWhatsAppAccessToken(): ?string
+    {
+        return $this->whatsapp_access_token
+            ?: PlatformSetting::current()->whatsapp_access_token
+            ?: null;
+    }
+
+    public function effectiveWhatsAppDisplayNumber(): string
+    {
+        return trim((string) (
+            $this->whatsapp_display_number
+            ?: PlatformSetting::current()->whatsapp_display_number
+            ?: '+2349045936806'
+        ));
+    }
+
+    public function effectiveFounderPhone(): ?string
+    {
+        return $this->founder_alert_phone
+            ?: PlatformSetting::current()->founder_alert_phone
+            ?: null;
+    }
+
+    public function effectiveFounderEmail(): ?string
+    {
+        return $this->founder_alert_email
+            ?: PlatformSetting::current()->founder_alert_email
+            ?: null;
     }
 
     public function isGeminiLive(): bool
@@ -107,7 +191,12 @@ class Tenant extends Model
 
     public function isWhatsAppLive(): bool
     {
-        return filled($this->whatsapp_phone_number_id) && filled($this->whatsapp_access_token);
+        return filled($this->effectiveWhatsAppPhoneNumberId()) && filled($this->effectiveWhatsAppAccessToken());
+    }
+
+    public function isSenderLive(): bool
+    {
+        return filled($this->effectiveAtApiKey());
     }
 
     public function getRouteKeyName(): string

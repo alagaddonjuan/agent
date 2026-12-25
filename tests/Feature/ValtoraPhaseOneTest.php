@@ -333,4 +333,54 @@ class ValtoraPhaseOneTest extends TestCase
 
         $this->artisan('q4i:dispatch-scheduled-sms')->assertExitCode(0);
     }
+
+    public function test_global_platform_defaults_inheritance_and_workspace_override(): void
+    {
+        $admin = User::where('email', 'admin@q4iltd.com')->firstOrFail();
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+        $eventio = Tenant::where('slug', 'eventio')->firstOrFail();
+
+        // Save Global Q4I Defaults once
+        $this->actingAs($admin)->post('/app/settings/global', [
+            'ai_model_fast' => 'gemini-3.6-flash',
+            'ai_model_reasoning' => 'gemini-3.6-flash',
+            'gemini_api_key' => 'test-global-engine-key-123',
+            'at_username' => 'q4gl-ml',
+            'at_api_url' => 'https://api.africastalking.com/version1/messaging',
+            'at_api_key' => 'test-global-at-key-456',
+            'at_sender_transactional' => 'Q4ITXN',
+            'at_sender_promotional' => 'Q4IPROMO',
+            'founder_alert_phone' => '+2348091234567',
+            'founder_alert_email' => 'founder@q4iltd.com',
+        ])->assertRedirect('/app/settings?scope=global');
+
+        // Both workspaces immediately inherit Global Defaults
+        $this->assertTrue($social->fresh()->isGeminiLive());
+        $this->assertTrue($eventio->fresh()->isGeminiLive());
+        $this->assertTrue($social->fresh()->isSenderLive());
+        $this->assertTrue($eventio->fresh()->isSenderLive());
+        $this->assertEquals('Q4ITXN', $social->fresh()->effectiveAtSenderTransactional());
+        $this->assertEquals('Q4IPROMO', $eventio->fresh()->effectiveAtSenderPromotional());
+        $this->assertEquals('+2348091234567', $eventio->fresh()->effectiveFounderPhone());
+
+        // Override only Eventio's promotional Sender ID
+        $this->actingAs($admin)->post('/app/tenant/switch', ['tenant_id' => $eventio->id]);
+        $this->actingAs($admin)->post('/app/settings', [
+            'name' => 'Eventio',
+            'product_url' => 'https://eventio.website',
+            'status' => 'sandbox',
+            'currency' => 'NGN',
+            'daily_outbound_cap' => 30,
+            'ai_model_fast' => 'gemini-3.6-flash',
+            'ai_model_reasoning' => 'gemini-3.6-flash',
+            'at_sender_promotional' => 'EVENTIO',
+        ])->assertRedirect();
+
+        $this->assertEquals('EVENTIO', $eventio->fresh()->effectiveAtSenderPromotional());
+        $this->assertEquals('Q4IPROMO', $social->fresh()->effectiveAtSenderPromotional());
+
+        // Both settings tabs render HTTP 200
+        $this->actingAs($admin)->get('/app/settings?scope=global')->assertOk()->assertSee('Global Q4I Platform Defaults');
+        $this->actingAs($admin)->get('/app/settings?scope=workspace')->assertOk()->assertSee('Inheriting Global');
+    }
 }

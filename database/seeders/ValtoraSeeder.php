@@ -7,6 +7,7 @@ use App\Models\ApprovalItem;
 use App\Models\Conversation;
 use App\Models\Lead;
 use App\Models\Message;
+use App\Models\PlatformSetting;
 use App\Models\RevenueAttribution;
 use App\Models\Tenant;
 use App\Models\User;
@@ -19,6 +20,8 @@ class ValtoraSeeder extends Seeder
 {
     public function run(): void
     {
+        PlatformSetting::current();
+
         $admin = User::updateOrCreate(
             ['email' => 'admin@q4iltd.com'],
             [
@@ -43,9 +46,9 @@ class ValtoraSeeder extends Seeder
                 'whatsapp_waba_id' => null,
                 'whatsapp_display_number' => '+2349045936806',
                 'whatsapp_verify_token' => 'q4i_verify_sc_2026',
-                'sender_api_url' => 'https://api.africastalking.com/version1/messaging',
-                'sender_id' => 'Q4I',
-                'at_username' => 'q4gl-ml',
+                'sender_api_url' => null,
+                'sender_id' => null,
+                'at_username' => null,
                 'daily_outbound_cap' => 40,
                 'ai_model_fast' => 'gemini-3.6-flash',
                 'ai_model_reasoning' => 'gemini-3.6-flash',
@@ -83,9 +86,9 @@ class ValtoraSeeder extends Seeder
                 'whatsapp_waba_id' => null,
                 'whatsapp_display_number' => '+2349040225843',
                 'whatsapp_verify_token' => 'q4i_verify_ev_2026',
-                'sender_api_url' => 'https://api.africastalking.com/version1/messaging',
-                'sender_id' => 'Q4I',
-                'at_username' => 'q4gl-ml',
+                'sender_api_url' => null,
+                'sender_id' => null,
+                'at_username' => null,
                 'daily_outbound_cap' => 30,
                 'ai_model_fast' => 'gemini-3.6-flash',
                 'ai_model_reasoning' => 'gemini-3.6-flash',

@@ -42,7 +42,7 @@
         <a href="{{ route('app.activity', ['category' => $key]) }}" class="{{ $category === $key ? 'active' : '' }}">{{ $label }}</a>
       @endforeach
     </div>
-    <span class="mono">Founder Alert: {{ $activeTenant->founder_alert_phone ?: ($activeTenant->founder_alert_email ?: 'Not set — add in Settings') }}</span>
+    <span class="mono">Founder Alert: {{ $activeTenant->effectiveFounderPhone() ?: ($activeTenant->effectiveFounderEmail() ?: 'Not set — add in Global Settings') }}</span>
   </div>
 
   <div class="v-card rv">

@@ -34,11 +34,13 @@ class WhatsAppCloudService
 
         $version = config('valtora.whatsapp.graph_version', 'v21.0');
         $base = rtrim(config('valtora.whatsapp.graph_base', 'https://graph.facebook.com'), '/');
-        $url = "{$base}/{$version}/{$tenant->whatsapp_phone_number_id}/messages";
+        $phoneNumberId = $tenant->effectiveWhatsAppPhoneNumberId();
+        $accessToken = $tenant->effectiveWhatsAppAccessToken();
+        $url = "{$base}/{$version}/{$phoneNumberId}/messages";
 
         try {
             $response = Http::timeout(15)
-                ->withToken($tenant->whatsapp_access_token)
+                ->withToken($accessToken)
                 ->post($url, [
                     'messaging_product' => 'whatsapp',
                     'recipient_type' => 'individual',
@@ -88,7 +90,7 @@ class WhatsAppCloudService
 
     public function buildHandoffUrl(Tenant $tenant, string $prefillText): string
     {
-        $raw = $tenant->whatsapp_display_number ?: '+2349045936806';
+        $raw = $tenant->effectiveWhatsAppDisplayNumber();
         $digits = preg_replace('/\D+/', '', $raw) ?? '2349045936806';
 
         return 'https://wa.me/' . $digits . '?text=' . rawurlencode($prefillText);

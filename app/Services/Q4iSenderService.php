@@ -91,23 +91,24 @@ class Q4iSenderService
                 'channel' => 'sms',
                 'sms_type' => 'promotional',
                 'to' => $to,
-                'sender_id' => $tenant->at_sender_promotional ?: $tenant->sender_id,
+                'sender_id' => $tenant->effectiveAtSenderPromotional(),
                 'note' => 'Held outside 8:00 AM – 8:00 PM WAT window; scheduled for ' . $scheduledFor->copy()->timezone('Africa/Lagos')->format('M j, g:i A') . ' WAT.',
             ];
         }
 
-        $username = trim((string) ($tenant->at_username ?: 'q4gl-ml'));
-        $apiKey = trim((string) ($tenant->sender_api_key ?: ''));
+        $username = $tenant->effectiveAtUsername();
+        $apiKey = trim((string) ($tenant->effectiveAtApiKey() ?: ''));
         $senderId = trim((string) (
             $smsType === 'promotional'
-                ? ($tenant->at_sender_promotional ?: $tenant->sender_id ?: '')
-                : ($tenant->at_sender_transactional ?: $tenant->sender_id ?: '')
+                ? ($tenant->effectiveAtSenderPromotional() ?: '')
+                : ($tenant->effectiveAtSenderTransactional() ?: '')
         ));
 
+        $configuredUrl = $tenant->effectiveAtApiUrl();
         $endpoint = strtolower($username) === 'sandbox'
             ? 'https://api.sandbox.africastalking.com/version1/messaging'
-            : ($tenant->sender_api_url && str_contains($tenant->sender_api_url, 'africastalking.com')
-                ? $tenant->sender_api_url
+            : (str_contains($configuredUrl, 'africastalking.com')
+                ? $configuredUrl
                 : 'https://api.africastalking.com/version1/messaging');
 
         if ($apiKey === '') {
@@ -269,18 +270,21 @@ class Q4iSenderService
 
         $channelsSent = [];
 
-        if (filled($tenant->founder_alert_phone)) {
-            $wa = $whatsapp->sendTextMessage($tenant, $tenant->founder_alert_phone, $summary);
+        $founderPhone = $tenant->effectiveFounderPhone();
+        $founderEmail = $tenant->effectiveFounderEmail();
+
+        if (filled($founderPhone)) {
+            $wa = $whatsapp->sendTextMessage($tenant, $founderPhone, $summary);
             $channelsSent[] = 'whatsapp:' . $wa['status'];
             if (!$wa['ok'] || $wa['simulated']) {
                 // Founder digests always use the 24/7 transactional Sender ID
-                $sms = $this->sendSms($tenant, $tenant->founder_alert_phone, $summary, 'transactional');
+                $sms = $this->sendSms($tenant, $founderPhone, $summary, 'transactional');
                 $channelsSent[] = 'sms:' . $sms['status'];
             }
         }
 
-        if (filled($tenant->founder_alert_email)) {
-            $mail = $this->sendEmail($tenant->founder_alert_email, "Q4I Growth Daily Digest — {$tenant->name}", $summary);
+        if (filled($founderEmail)) {
+            $mail = $this->sendEmail($founderEmail, "Q4I Growth Daily Digest — {$tenant->name}", $summary);
             $channelsSent[] = 'email:' . $mail['status'];
         }
 
