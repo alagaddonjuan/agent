@@ -64,7 +64,15 @@ class DashboardController extends Controller
 
         $recentWebhooks = $tenant->webhookEvents()->latest()->take(5)->get();
         $recentLeads = $tenant->leads()->latest()->take(5)->get();
-        $recentActivities = $tenant->activities()->take(6)->get();
+        $recentActivities = $tenant->activities()->take(5)->get();
+
+        // Chart telemetry footer stats (derived strictly from real tenant data)
+        $weekRevenueTotal = array_sum($chartRevenue);
+        $peakDayAmount = max($chartRevenue ?: [0]);
+        $peakIdx = $peakDayAmount > 0 ? array_search($peakDayAmount, $chartRevenue, true) : false;
+        $peakDayLabel = $peakIdx !== false ? $chartLabels[$peakIdx] : '—';
+        $orderCount = $tenant->revenueAttributions()->count();
+        $avgOrderValue = $orderCount > 0 ? round($totalRevenue / $orderCount) : 0;
 
         // 6-stage Conversion Funnel
         $funnelDiscovered = $totalLeads;
@@ -94,6 +102,10 @@ class DashboardController extends Controller
             'chartLabels',
             'chartRevenue',
             'chartMessages',
+            'weekRevenueTotal',
+            'peakDayLabel',
+            'peakDayAmount',
+            'avgOrderValue',
             'recentWebhooks',
             'recentLeads',
             'recentActivities',

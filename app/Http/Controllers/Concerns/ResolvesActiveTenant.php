@@ -40,6 +40,7 @@ trait ResolvesActiveTenant
             'navPendingApprovals' => $tenant->approvalItems()->where('status', 'pending')->count(),
             'navEscalatedCount' => $tenant->conversations()->where('status', 'escalated')->count(),
             'navLeadCount' => $tenant->leads()->count(),
+            'navPromoOpen' => now()->timezone('Africa/Lagos')->hour >= 8 && now()->timezone('Africa/Lagos')->hour < 20,
         ];
     }
 }

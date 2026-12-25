@@ -49,10 +49,10 @@
     }
 
     function frame() {
-      t += 0.011;
-      cx.fillStyle = 'rgba(7,10,16,0.08)';
+      t += 0.009;
+      cx.fillStyle = canvasId === 'fx-app' ? 'rgba(6,9,15,0.13)' : 'rgba(6,9,15,0.08)';
       cx.fillRect(0, 0, W, H);
-      cx.lineWidth = 1;
+      cx.lineWidth = canvasId === 'fx-app' ? 0.9 : 1;
       for (var k = 0; k < pts.length; k++) {
         var p = pts[k], a = ang(p.x, p.y), px = p.x, py = p.y;
         p.x += Math.cos(a) * p.s * 1.35;
@@ -147,7 +147,7 @@
 
   function boot() {
     initFlowField('fx-login', 0.95, 1900, 680);
-    initFlowField('fx-app', 0.34, 4200, 260);
+    initFlowField('fx-app', 0.22, 6800, 140);
     initSpotlights();
     initMagnetic();
     initReveals();

@@ -14,18 +14,19 @@
   <canvas id="fx-app" class="v-fx-bg"></canvas>
 
   <div class="v-shell">
-    <aside class="v-aside" id="vAside" style="background:rgba(8,12,21,.9);backdrop-filter:blur(18px)">
-      <div class="flex items-center justify-between" style="padding:2px 2px">
+    <aside class="v-aside" id="vAside">
+      <div class="flex items-center justify-between" style="padding:2px 4px">
         <a class="v-brand" href="{{ route('app.overview') }}" style="gap:9px">
           <img src="{{ asset('images/q4i-logo-white-sm.png') }}" alt="Q4 International" style="height:26px;width:auto;display:block">
-          <span style="font-size:14px;color:var(--v-cyan);font-weight:600">Growth</span>
+          <span style="font-size:14px;color:var(--v-cyan);font-weight:600;letter-spacing:-.02em">Growth</span>
         </a>
+        <span class="v-badge blue" style="font-size:9.5px;padding:2px 7px">OS</span>
       </div>
 
       <div class="v-tenant-box">
         <div class="flex items-center justify-between">
-          <span class="mono" style="font-size:10px">Active Workspace</span>
-          <span class="v-badge {{ $activeTenant->status === 'live' ? 'live' : 'sandbox' }}" style="padding:2px 7px;font-size:10px">
+          <span class="mono" style="font-size:9.5px">Active Workspace</span>
+          <span class="v-badge {{ $activeTenant->status === 'live' ? 'live' : 'sandbox' }}" style="padding:2px 7px;font-size:9.5px">
             <i class="pulse-dot"></i> {{ strtoupper($activeTenant->status) }}
           </span>
         </div>
@@ -42,10 +43,17 @@
       </div>
 
       <nav class="v-nav">
+        <div class="v-nav-group">Command</div>
         <a href="{{ route('app.overview') }}" class="{{ request()->routeIs('app.overview') ? 'active' : '' }}">
           <svg viewBox="0 0 24 24"><path d="M3 12l9-9 9 9"/><path d="M5 10v10h14V10"/></svg>
           <span>Overview</span>
         </a>
+        <a href="{{ route('app.activity') }}" class="{{ request()->routeIs('app.activity') ? 'active' : '' }}">
+          <svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+          <span>Live Activity</span>
+        </a>
+
+        <div class="v-nav-group">Operations</div>
         <a href="{{ route('app.leads') }}" class="{{ request()->routeIs('app.leads') ? 'active' : '' }}">
           <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-4 3-6 7-6s7 2 7 6"/><path d="M17 11h5m-2.5-2.5v5"/></svg>
           <span>Leads &amp; Approvals</span>
@@ -62,14 +70,12 @@
             <em class="danger">{{ $navEscalatedCount }}</em>
           @endif
         </a>
-        <a href="{{ route('app.activity') }}" class="{{ request()->routeIs('app.activity') ? 'active' : '' }}">
-          <svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
-          <span>Live Activity</span>
-        </a>
         <a href="{{ route('app.brain') }}" class="{{ request()->routeIs('app.brain') ? 'active' : '' }}">
           <svg viewBox="0 0 24 24"><path d="M12 3a7 7 0 0 0-7 7c0 2.5 1.3 4.6 3.2 5.9V19h7.6v-3.1A7 7 0 0 0 12 3z"/><path d="M9 22h6"/></svg>
           <span>Product Brain</span>
         </a>
+
+        <div class="v-nav-group">System</div>
         <a href="{{ route('app.webhooks') }}" class="{{ request()->routeIs('app.webhooks') ? 'active' : '' }}">
           <svg viewBox="0 0 24 24"><path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0zM12 17v5"/></svg>
           <span>Webhooks &amp; Widget</span>
@@ -82,18 +88,22 @@
 
       <div class="v-aside-foot">
         <div class="flex items-center justify-between mb-2">
-          <span class="mono" style="font-size:10px">Q4I Neural Engine</span>
-          <span class="v-badge {{ $activeTenant->isGeminiLive() ? 'live' : 'ai' }}" style="padding:2px 7px;font-size:10px">
+          <span class="mono" style="font-size:9.5px">Q4I Neural Engine</span>
+          <span class="v-badge {{ $activeTenant->isGeminiLive() ? 'live' : 'ai' }}" style="padding:2px 7px;font-size:9.5px">
             <i class="pulse-dot"></i> {{ $activeTenant->isGeminiLive() ? 'Live' : 'Ready' }}
           </span>
         </div>
-        <div style="font-size:12px;color:var(--v-mute);margin-bottom:8px">
-          WABA: <strong style="color:{{ $activeTenant->isWhatsAppLive() ? 'var(--v-success)' : 'var(--v-warning)' }}">
-            {{ $activeTenant->isWhatsAppLive() ? 'Connected' : 'Simulated' }}
-          </strong><br>
-          Sender: <strong style="color:{{ $activeTenant->isSenderLive() ? 'var(--v-success)' : 'var(--v-warning)' }}">
-            {{ $activeTenant->isSenderLive() ? 'Live SMS' : 'Setup Pending' }}
-          </strong>
+        <div class="v-status-row">
+          <span>WABA</span>
+          <strong style="color:{{ $activeTenant->isWhatsAppLive() ? 'var(--v-success)' : 'var(--v-warning)' }}">{{ $activeTenant->isWhatsAppLive() ? 'Connected' : 'Simulated' }}</strong>
+        </div>
+        <div class="v-status-row">
+          <span>Africa's Talking</span>
+          <strong style="color:{{ $activeTenant->isSenderLive() ? 'var(--v-success)' : 'var(--v-warning)' }}">{{ $activeTenant->isSenderLive() ? 'Live SMS' : 'Pending' }}</strong>
+        </div>
+        <div class="v-status-row" style="margin-bottom:10px">
+          <span>Promo Window</span>
+          <strong style="color:{{ ($navPromoOpen ?? true) ? 'var(--v-cyan)' : 'var(--v-warning)' }}">{{ ($navPromoOpen ?? true) ? 'WAT Open' : 'Hold → 8:05' }}</strong>
         </div>
         <form method="POST" action="{{ route('logout') }}">
           @csrf
@@ -102,7 +112,7 @@
       </div>
     </aside>
 
-    <div class="v-main" style="background:transparent">
+    <div class="v-main">
       <header class="v-topbar">
         <div class="flex items-center gap-3">
           <button class="v-menu-btn" type="button" onclick="Valtora.toggleSidebar()" aria-label="Menu">☰</button>
