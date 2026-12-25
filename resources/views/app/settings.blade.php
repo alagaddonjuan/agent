@@ -83,6 +83,18 @@
           </div>
 
           <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px">
+            <span class="mono" style="color:var(--v-cyan)">Lead Discovery Engine (Optional Google Places API)</span>
+          </div>
+          <div class="v-field">
+            <label class="v-label">Google Places API Key (encrypted — optional; Live Web Search works immediately with your Engine Key)</label>
+            <input class="v-input" type="password" name="google_places_api_key" placeholder="{{ $globalSettings->google_places_api_key ? '•••••••• Saved (encrypted)' : 'AIza... optional Google Places (New) API key' }}">
+          </div>
+          <div class="flex gap-4 flex-wrap mb-3" style="font-size:12.5px">
+            <label class="flex items-center gap-2 text-mute"><input type="checkbox" name="auto_discovery_enabled" value="1" {{ $globalSettings->auto_discovery_enabled ? 'checked' : '' }}> Enable daily automated discovery</label>
+            <label class="flex items-center gap-2 text-mute"><input type="checkbox" name="auto_followup_enabled" value="1" {{ $globalSettings->auto_followup_enabled ? 'checked' : '' }}> Enable +2h/+24h/+72h follow-ups</label>
+          </div>
+
+          <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px">
             <span class="mono" style="color:var(--v-cyan)">Global Founder Daily Progress Alerts</span>
           </div>
           <div class="v-grid-equal" style="gap:12px">
@@ -179,6 +191,33 @@
           </div>
 
           <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px">
+            <span class="mono" style="color:var(--v-cyan)">Autonomous Discovery &amp; Follow-Up Cadence</span>
+          </div>
+          <div class="v-grid-equal" style="gap:12px">
+            <div class="v-field">
+              <label class="v-label">Discovery Niches (comma-separated)</label>
+              <input class="v-input" name="discovery_queries_csv" value="{{ old('discovery_queries_csv', implode(', ', $activeTenant->effectiveDiscoveryQueries())) }}">
+            </div>
+            <div class="v-field">
+              <label class="v-label">Target Nigerian Cities (comma-separated)</label>
+              <input class="v-input" name="discovery_cities_csv" value="{{ old('discovery_cities_csv', implode(', ', $activeTenant->effectiveDiscoveryCities())) }}">
+            </div>
+          </div>
+          <div class="v-grid-equal" style="gap:12px;align-items:center">
+            <div class="v-field">
+              <label class="v-label">Follow-Up Delivery Mode</label>
+              <select class="v-select" name="followup_mode">
+                <option value="approval_queue" {{ ($activeTenant->followup_mode ?? 'approval_queue') === 'approval_queue' ? 'selected' : '' }}>Approval Queue (Safe HITL Review)</option>
+                <option value="auto_dispatch" {{ ($activeTenant->followup_mode ?? '') === 'auto_dispatch' ? 'selected' : '' }}>Auto-Dispatch (Hands-Free)</option>
+              </select>
+            </div>
+            <div class="flex flex-col gap-2" style="font-size:12.5px">
+              <label class="flex items-center gap-2 text-mute"><input type="checkbox" name="auto_discovery_enabled" value="1" {{ $activeTenant->auto_discovery_enabled ? 'checked' : '' }}> Run daily auto-discovery cron for this workspace</label>
+              <label class="flex items-center gap-2 text-mute"><input type="checkbox" name="auto_followup_enabled" value="1" {{ $activeTenant->auto_followup_enabled ? 'checked' : '' }}> Auto-enroll unclosed leads (+2h / +24h / +72h)</label>
+            </div>
+          </div>
+
+          <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px">
             <span class="mono" style="color:var(--v-cyan)">Founder Alert &amp; CRM Resale Overrides</span>
           </div>
           <div class="v-grid-equal" style="gap:12px">
@@ -263,7 +302,13 @@ Daily Digest Cron:
 php artisan q4i:founder-digest
 
 Scheduled Promo SMS Cron (08:00–20:00 WAT):
-php artisan q4i:dispatch-scheduled-sms</div>
+php artisan q4i:dispatch-scheduled-sms
+
+Follow-Up Cadence Cron (+2h / +24h / +72h):
+php artisan q4i:run-followups
+
+Daily Nigerian Lead Hunter Cron:
+php artisan q4i:discover-leads --limit=5</div>
       </div>
     </div>
   </div>

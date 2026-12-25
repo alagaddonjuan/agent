@@ -34,6 +34,11 @@ class Tenant extends Model
         'ai_model_reasoning',
         'gemini_api_key',
         'product_brain',
+        'discovery_queries',
+        'discovery_cities',
+        'auto_discovery_enabled',
+        'auto_followup_enabled',
+        'followup_mode',
     ];
 
     protected $hidden = [
@@ -52,6 +57,10 @@ class Tenant extends Model
             'sender_api_key' => 'encrypted',
             'gemini_api_key' => 'encrypted',
             'product_brain' => 'array',
+            'discovery_queries' => 'array',
+            'discovery_cities' => 'array',
+            'auto_discovery_enabled' => 'boolean',
+            'auto_followup_enabled' => 'boolean',
         ];
     }
 
@@ -88,6 +97,50 @@ class Tenant extends Model
     public function activities(): HasMany
     {
         return $this->hasMany(AgentActivity::class)->latest();
+    }
+
+    public function followupSequences(): HasMany
+    {
+        return $this->hasMany(FollowupSequence::class)->orderBy('scheduled_at');
+    }
+
+    public function effectiveDiscoveryQueries(): array
+    {
+        $configured = array_values(array_filter(array_map('trim', (array) ($this->discovery_queries ?? []))));
+        if (!empty($configured)) {
+            return $configured;
+        }
+
+        return $this->slug === 'eventio'
+            ? ['event planner', 'concert organizer', 'comedy show promoter', 'conference venue']
+            : ['wig vendor', 'fashion boutique', 'sneaker store', 'cake vendor', 'skincare shop'];
+    }
+
+    public function effectiveDiscoveryCities(): array
+    {
+        $configured = array_values(array_filter(array_map('trim', (array) ($this->discovery_cities ?? []))));
+        if (!empty($configured)) {
+            return $configured;
+        }
+
+        return ['Lagos', 'Abuja', 'Port Harcourt', 'Ibadan'];
+    }
+
+    public function effectiveGooglePlacesKey(): ?string
+    {
+        return PlatformSetting::current()->google_places_api_key ?: null;
+    }
+
+    public function activeDiscoveryEngineLabel(): string
+    {
+        if (filled($this->effectiveGooglePlacesKey())) {
+            return 'Google Places';
+        }
+        if ($this->isGeminiLive()) {
+            return 'Live Web Search';
+        }
+
+        return 'Sandbox';
     }
 
     public function effectiveGeminiKey(): ?string

@@ -130,6 +130,137 @@ class GeminiAgentService
     }
 
     /**
+     * Discover real Nigerian prospects via Gemini Interactions API with Google Search grounding.
+     */
+    public function discoverLeadsWithWebSearch(Tenant $tenant, string $niche, string $city, int $limit = 5): ?array
+    {
+        $apiKey = $tenant->effectiveGeminiKey();
+        if (!$apiKey) {
+            return null;
+        }
+
+        $model = $tenant->effectiveAiModelReasoning();
+        $endpoint = config('valtora.gemini.endpoint', 'https://generativelanguage.googleapis.com/v1beta/interactions');
+        $revision = config('valtora.gemini.api_revision', '2026-05-20');
+        $timeout = (int) config('valtora.gemini.timeout', 30);
+
+        $systemInstruction = "You are a Nigerian B2B & SME lead researcher for {$tenant->name}. "
+            . 'Use Google Search to find REAL, currently active businesses or event organizers in Nigeria. '
+            . 'CRITICAL: Never invent or guess phone numbers, email addresses, or social handles. '
+            . 'If a field is not publicly listed in search results, return null for that field. '
+            . 'Output ONLY a valid JSON array — no prose, no markdown explanation.';
+
+        $prompt = "Find up to {$limit} REAL {$niche} businesses or organizers actively operating in {$city}, Nigeria.\n"
+            . "Return ONLY a JSON array where each element has exact keys:\n"
+            . "business_name (string), contact_name (string or null), phone (string or null), email (string or null), "
+            . "social_handle (string like @handle or null), website_url (string or null), city (string), "
+            . "signal_note (short 1-sentence reason they fit {$tenant->name}), source_url (string or null).";
+
+        try {
+            $response = Http::timeout($timeout)
+                ->withHeaders([
+                    'x-goog-api-key' => $apiKey,
+                    'Content-Type' => 'application/json',
+                    'Api-Revision' => $revision,
+                ])
+                ->post($endpoint, [
+                    'model' => $model,
+                    'system_instruction' => $systemInstruction,
+                    'tools' => [
+                        ['type' => 'google_search'],
+                    ],
+                    'input' => $prompt,
+                ]);
+
+            if (!$response->successful()) {
+                Log::warning('Q4I Live Web Search discovery non-2xx', [
+                    'status' => $response->status(),
+                    'body' => substr($response->body(), 0, 500),
+                ]);
+
+                return null;
+            }
+
+            $text = $this->extractTextFromInteraction($response->json());
+            if (!$text) {
+                return null;
+            }
+
+            $cleaned = trim(preg_replace('/^```(?:json)?\s*|\s*```$/s', '', trim($text)) ?? '');
+            $decoded = json_decode($cleaned, true);
+            if (!is_array($decoded)) {
+                if (preg_match('/\[[\s\S]*\]/', $cleaned, $m)) {
+                    $decoded = json_decode($m[0], true);
+                }
+            }
+
+            return is_array($decoded) ? array_values(array_filter($decoded, 'is_array')) : null;
+        } catch (Throwable $e) {
+            Log::warning('Q4I Live Web Search discovery exception', ['error' => $e->getMessage()]);
+
+            return null;
+        }
+    }
+
+    /**
+     * Draft a short, channel-native follow-up nudge for step 1 (+2h), step 2 (+24h), or step 3 (+72h).
+     */
+    public function generateFollowupDraft(Tenant $tenant, Lead $lead, int $stepNumber, string $channel): string
+    {
+        $brain = $tenant->product_brain ?? [];
+        $apiKey = $tenant->effectiveGeminiKey();
+        $model = $tenant->effectiveAiModelFast();
+        $biz = $lead->business_name ?: $lead->name;
+        $firstName = explode(' ', trim($lead->name))[0] ?: 'there';
+        $url = $brain['onboarding_url'] ?? $tenant->product_url;
+
+        $stepGoal = match ($stepNumber) {
+            1 => 'Step 1 (+2h): Gentle, helpful check-in offering to build a quick live preview with zero commitment.',
+            2 => 'Step 2 (+24h): Risk-reversal & social proof (Escrow Vault / 4-digit PIN for Social Commerce, or RexPay QR tickets / zero fake alerts for Eventio).',
+            default => 'Step 3 (+72h): Polite final bump leaving the door open — zero pressure, easy reply option.',
+        };
+
+        if ($apiKey) {
+            $systemInstruction = "You are Q4I Closer writing a concise Nigerian-aware {$channel} follow-up for {$tenant->name}.\n"
+                . 'URL: ' . $url . "\n"
+                . 'Pricing: ' . ($brain['pricing'] ?? '') . "\n"
+                . 'Offer Hook: ' . ($brain['offer_hook'] ?? '') . "\n"
+                . "Rules: Under 48 words for SMS/WhatsApp (under 90 words for email). No corporate fluff, no fake urgency, include a natural reply CTA. Return JSON.";
+
+            $prompt = "Prospect: {$lead->name} ({$biz}) in " . ($lead->city ?: 'Nigeria') . "\n"
+                . "Current stage: {$lead->stage}\n"
+                . "Follow-up goal: {$stepGoal}";
+
+            $schema = [
+                'type' => 'object',
+                'properties' => [
+                    'message' => ['type' => 'string'],
+                ],
+                'required' => ['message'],
+            ];
+
+            $res = $this->callStructured($apiKey, $model, $systemInstruction, $prompt, $schema);
+            if (!empty($res['message'])) {
+                return trim((string) $res['message']);
+            }
+        }
+
+        if ($tenant->slug === 'eventio') {
+            return match ($stepNumber) {
+                1 => "Quick check-in {$firstName} — if you drop the flyer for {$biz} here, I can prepare a sample Eventio QR ticket page in 2 mins so you can see how buyers check out.",
+                2 => "Most Lagos organizers switch to Eventio to end fake transfer alerts at the gate. Every QR ticket is only issued after RexPay confirms cleared funds. Want to test a live link for {$biz}? {$url}",
+                default => "No rush at all, {$firstName}. Whenever {$biz} announces your next date, just reply here and we'll set up QR ticketing & payouts cleanly. Reply STOP anytime to opt out.",
+            };
+        }
+
+        return match ($stepNumber) {
+            1 => "Quick follow-up {$firstName} — happy to build a free sample Q4I storefront for {$biz} from just 2 product photos + prices so you can test the Escrow checkout link yourself.",
+            2 => "Tired of 'DM for price' and rejected pay-on-delivery orders? With Q4I Social Commerce, buyers pay upfront into Escrow Vault (₦0/mo, 1.5% escrow fee, ₦50 payout) and funds unlock 24h after their 4-digit delivery PIN. Ready? {$url}",
+            default => "Last quick bump, {$firstName} — if you ever want to protect {$biz} sales from fake alerts and automate Shipbubble dispatch, just reply YES here. Reply STOP anytime to opt out.",
+        };
+    }
+
+    /**
      * Call the current Gemini v1beta Interactions REST API without deprecated sampling parameters.
      */
     protected function callStructured(

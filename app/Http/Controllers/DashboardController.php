@@ -5,12 +5,15 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Concerns\ResolvesActiveTenant;
 use App\Models\ApprovalItem;
 use App\Models\Conversation;
+use App\Models\FollowupSequence;
 use App\Models\Lead;
 use App\Models\Message;
 use App\Models\PlatformSetting;
 use App\Models\Tenant;
 use App\Services\CloserOrchestratorService;
+use App\Services\FollowupEngineService;
 use App\Services\GeminiAgentService;
+use App\Services\LeadDiscoveryService;
 use App\Services\Q4iSenderService;
 use App\Services\WebhookProcessorService;
 use App\Services\WhatsAppCloudService;
@@ -144,8 +147,20 @@ class DashboardController extends Controller
         $leads = $query->get();
         $approvals = $tenant->approvalItems()->with('lead')->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")->latest()->get();
         $sentToday = $tenant->approvalItems()->where('status', 'approved')->whereDate('approved_at', today())->count();
+        $sequences = $tenant->followupSequences()->with('lead')->latest()->take(60)->get();
+        $pendingFollowupsCount = $tenant->followupSequences()->whereIn('status', ['pending', 'queued'])->count();
 
-        return view('app.leads', array_merge($shell, compact('leads', 'approvals', 'stage', 'grade', 'search', 'tab', 'sentToday')));
+        return view('app.leads', array_merge($shell, compact(
+            'leads',
+            'approvals',
+            'sequences',
+            'pendingFollowupsCount',
+            'stage',
+            'grade',
+            'search',
+            'tab',
+            'sentToday'
+        )));
     }
 
     public function storeLead(Request $request, GeminiAgentService $gemini, WhatsAppCloudService $whatsapp)
@@ -269,51 +284,79 @@ class DashboardController extends Controller
         return back()->with('status', "Scored {$lead->name} as Grade {$result['grade']} ({$result['score']}/100) via Q4I Neural Engine and queued pitch for approval.");
     }
 
-    public function runDiscoveryBatch(Request $request, GeminiAgentService $gemini, WhatsAppCloudService $whatsapp)
+    public function runDiscoveryBatch(Request $request, LeadDiscoveryService $discovery)
     {
         $tenant = $this->activeTenant($request);
-        $samples = $tenant->slug === 'eventio'
-            ? [
-                ['name' => 'Kunle Adewale', 'business_name' => 'Island Rooftop Sundowner', 'phone' => '+234809' . rand(1000000, 9999999), 'social_handle' => '@islandsundowner', 'city' => 'Lagos', 'source' => 'instagram_signal'],
-                ['name' => 'Ngozi Obi', 'business_name' => 'Enugu Creators Fest', 'phone' => '+234803' . rand(1000000, 9999999), 'social_handle' => '@enugucreators', 'city' => 'Enugu', 'source' => 'x_signal'],
-            ]
-            : [
-                ['name' => 'Hauwa Musa', 'business_name' => 'Arewa Modest Wear', 'phone' => '+234806' . rand(1000000, 9999999), 'social_handle' => '@arewamodestwear', 'city' => 'Abuja', 'source' => 'instagram_signal'],
-                ['name' => 'Segun Peters', 'business_name' => 'Gidi Watch Hub', 'phone' => '+234814' . rand(1000000, 9999999), 'social_handle' => '@gidiwatchhub', 'city' => 'Lagos', 'source' => 'tiktok_signal'],
-            ];
+        $data = $request->validate([
+            'niche' => ['nullable', 'string', 'max:120'],
+            'city' => ['nullable', 'string', 'max:80'],
+            'limit' => ['nullable', 'integer', 'min:1', 'max:10'],
+        ]);
 
-        foreach ($samples as $sample) {
-            $lead = Lead::create(array_merge($sample, [
-                'tenant_id' => $tenant->id,
-                'stage' => 'discovered',
-                'attribution_ref' => 'signal_hunter_' . now()->format('Md'),
-            ]));
-
-            $result = $gemini->scoreAndDraftLead($tenant, $lead);
-            $handoffUrl = $whatsapp->buildHandoffUrl($tenant, $result['wa_prefill_text']);
-
-            $lead->update([
-                'ai_grade' => $result['grade'],
-                'ai_score' => $result['score'],
-                'ai_reasoning' => $result['reasoning'],
-                'draft_pitch' => $result['draft_pitch'],
-                'wa_handoff_url' => $handoffUrl,
-                'stage' => 'approval_pending',
-            ]);
-
-            ApprovalItem::create([
-                'tenant_id' => $tenant->id,
-                'lead_id' => $lead->id,
-                'type' => 'outbound_pitch',
-                'channel' => 'instagram_dm',
-                'title' => "Signal Discovery: {$lead->business_name} ({$lead->city})",
-                'draft_content' => $result['draft_pitch'] . "\n\nWhatsApp Handoff: {$handoffUrl}",
-                'status' => 'pending',
-            ]);
-        }
+        $res = $discovery->discoverForTenant(
+            tenant: $tenant,
+            customNiche: $data['niche'] ?? null,
+            customCity: $data['city'] ?? null,
+            limit: (int) ($data['limit'] ?? 4)
+        );
 
         return redirect()->route('app.leads', ['tab' => 'approvals'])
-            ->with('status', 'Signal Hunter discovered 2 fresh Nigerian leads, scored them with Q4I Neural Engine, and queued personalized pitches for approval.');
+            ->with('status', "Lead Hunt ({$res['engine_label']} · {$res['query']}): discovered {$res['created']} fresh lead(s), skipped {$res['skipped_duplicates']} duplicate(s), scored & queued pitches for approval.");
+    }
+
+    public function runFollowups(Request $request, FollowupEngineService $engine)
+    {
+        $tenant = $this->activeTenant($request);
+        $stats = $engine->processDueFollowups($tenant);
+
+        return redirect()->route('app.leads', ['tab' => 'followups'])
+            ->with('status', "Processed {$stats['processed']} due follow-up(s): {$stats['sent']} sent, {$stats['queued']} queued for approval, {$stats['deferred_wat']} held for WAT window, {$stats['cancelled']} cancelled.");
+    }
+
+    public function enrollLeadFollowup(Request $request, Lead $lead, FollowupEngineService $engine)
+    {
+        $tenant = $this->activeTenant($request);
+        abort_if($lead->tenant_id !== $tenant->id, 404);
+
+        $created = $engine->enrollLead($tenant, $lead);
+        $msg = $created > 0
+            ? "Enrolled {$lead->name} in the +2h / +24h / +72h follow-up cadence ({$created} steps)."
+            : "Skipped {$lead->name} (already enrolled, opted out, missing contact, or already converted).";
+
+        return back()->with('status', $msg);
+    }
+
+    public function toggleLeadOptOut(Request $request, Lead $lead, FollowupEngineService $engine)
+    {
+        $tenant = $this->activeTenant($request);
+        abort_if($lead->tenant_id !== $tenant->id, 404);
+
+        $newState = !$lead->opted_out;
+        $lead->update([
+            'opted_out' => $newState,
+            'autopilot_enabled' => !$newState,
+        ]);
+
+        if ($newState) {
+            $engine->cancelForLead($lead, 'manual_opt_out');
+        }
+
+        return back()->with('status', $newState
+            ? "Marked {$lead->name} as Opted Out and cancelled pending follow-ups."
+            : "Re-enabled outreach for {$lead->name}.");
+    }
+
+    public function cancelFollowup(Request $request, FollowupSequence $sequence)
+    {
+        $tenant = $this->activeTenant($request);
+        abort_if($sequence->tenant_id !== $tenant->id, 404);
+
+        $sequence->update([
+            'status' => 'cancelled',
+            'cancel_reason' => 'cancelled_by_operator',
+        ]);
+
+        return back()->with('status', 'Cancelled scheduled follow-up step.');
     }
 
     public function handleApproval(Request $request, ApprovalItem $approval, WhatsAppCloudService $whatsapp, Q4iSenderService $sender)
@@ -429,6 +472,11 @@ class DashboardController extends Controller
             'approved_by' => auth()->id(),
             'approved_at' => now(),
         ]);
+
+        // Auto-enroll unclosed leads into +2h / +24h / +72h cadence after initial pitch or recovery nudge
+        if ($tenant->auto_followup_enabled && $approval->lead && in_array($approval->type, ['outbound_pitch', 'recovery_nudge'], true)) {
+            app(FollowupEngineService::class)->enrollLead($tenant, $approval->lead);
+        }
 
         Q4iSenderService::recordActivity(
             tenant: $tenant,
@@ -708,8 +756,11 @@ class DashboardController extends Controller
             'whatsapp_display_number' => ['nullable', 'string', 'max:32'],
             'whatsapp_verify_token' => ['nullable', 'string', 'max:128'],
             'whatsapp_access_token' => ['nullable', 'string', 'max:1000'],
+            'google_places_api_key' => ['nullable', 'string', 'max:500'],
             'founder_alert_phone' => ['nullable', 'string', 'max:40'],
             'founder_alert_email' => ['nullable', 'email', 'max:180'],
+            'auto_discovery_enabled' => ['nullable', 'boolean'],
+            'auto_followup_enabled' => ['nullable', 'boolean'],
         ]);
 
         $updates = [
@@ -725,6 +776,8 @@ class DashboardController extends Controller
             'whatsapp_verify_token' => $data['whatsapp_verify_token'] ?? 'q4i_global_verify_2026',
             'founder_alert_phone' => $data['founder_alert_phone'] ?? null,
             'founder_alert_email' => $data['founder_alert_email'] ?? null,
+            'auto_discovery_enabled' => $request->boolean('auto_discovery_enabled'),
+            'auto_followup_enabled' => $request->boolean('auto_followup_enabled'),
         ];
 
         if (filled($data['gemini_api_key'] ?? null)) {
@@ -735,6 +788,9 @@ class DashboardController extends Controller
         }
         if (filled($data['whatsapp_access_token'] ?? null)) {
             $updates['whatsapp_access_token'] = $data['whatsapp_access_token'];
+        }
+        if (filled($data['google_places_api_key'] ?? null)) {
+            $updates['google_places_api_key'] = $data['google_places_api_key'];
         }
 
         $global->update($updates);
@@ -889,7 +945,16 @@ class DashboardController extends Controller
             'founder_alert_email' => ['nullable', 'email', 'max:180'],
             'external_crm_id' => ['nullable', 'string', 'max:100'],
             'monthly_price_ngn' => ['nullable', 'numeric', 'min:0'],
+            'auto_discovery_enabled' => ['nullable', 'boolean'],
+            'auto_followup_enabled' => ['nullable', 'boolean'],
+            'followup_mode' => ['nullable', 'in:approval_queue,auto_dispatch'],
+            'discovery_queries_csv' => ['nullable', 'string', 'max:500'],
+            'discovery_cities_csv' => ['nullable', 'string', 'max:300'],
         ]);
+
+        $parseCsv = fn (?string $csv) => filled($csv)
+            ? array_values(array_filter(array_map('trim', explode(',', (string) $csv))))
+            : null;
 
         $updates = [
             'name' => $data['name'],
@@ -912,6 +977,11 @@ class DashboardController extends Controller
             'founder_alert_email' => $data['founder_alert_email'] ?? null,
             'external_crm_id' => $data['external_crm_id'] ?? null,
             'monthly_price_ngn' => $data['monthly_price_ngn'] ?? 0,
+            'auto_discovery_enabled' => $request->boolean('auto_discovery_enabled'),
+            'auto_followup_enabled' => $request->boolean('auto_followup_enabled'),
+            'followup_mode' => $data['followup_mode'] ?? 'approval_queue',
+            'discovery_queries' => $parseCsv($data['discovery_queries_csv'] ?? null),
+            'discovery_cities' => $parseCsv($data['discovery_cities_csv'] ?? null),
         ];
 
         if (filled($data['gemini_api_key'] ?? null)) {

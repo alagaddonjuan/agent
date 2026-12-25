@@ -3,21 +3,25 @@
 @section('heading')
   Signal Hunter &amp; <span class="it">Approvals</span>
 @endsection
-@section('subheading', $activeTenant->name . ' · Daily cap usage: ' . $sentToday . ' / ' . $activeTenant->daily_outbound_cap . ' approved today')
+@section('subheading', $activeTenant->name . ' · Daily cap: ' . $sentToday . ' / ' . $activeTenant->daily_outbound_cap . ' · Discovery Engine: ' . $activeTenant->activeDiscoveryEngineLabel())
 
 @section('topbar_actions')
   <form method="POST" action="{{ route('app.leads.discover') }}">
     @csrf
-    <button class="v-btn ai sm" type="submit" data-mag>✦ Discover 2 Fresh Leads <span class="ar">→</span></button>
+    <button class="v-btn ai sm" type="submit" data-mag>✦ Hunt Live Leads <span class="ar">→</span></button>
   </form>
 @endsection
 
 @section('content')
   <div class="flex items-center justify-between flex-wrap gap-3 mb-3">
     <div class="v-tabs">
-      <a href="{{ route('app.leads', ['tab' => 'leads']) }}" class="{{ $tab !== 'approvals' ? 'active' : '' }}">Leads Pipeline ({{ $leads->count() }})</a>
+      <a href="{{ route('app.leads', ['tab' => 'leads']) }}" class="{{ !in_array($tab, ['approvals', 'followups'], true) ? 'active' : '' }}">Leads Pipeline ({{ $leads->count() }})</a>
       <a href="{{ route('app.leads', ['tab' => 'approvals']) }}" class="{{ $tab === 'approvals' ? 'active' : '' }}">Approval Queue ({{ $navPendingApprovals }} pending)</a>
+      <a href="{{ route('app.leads', ['tab' => 'followups']) }}" class="{{ $tab === 'followups' ? 'active' : '' }}">Follow-Up Cadence ({{ $pendingFollowupsCount ?? 0 }})</a>
     </div>
+    <span class="v-badge {{ $activeTenant->activeDiscoveryEngineLabel() === 'Sandbox' ? 'sandbox' : 'live' }}">
+      Hunter: {{ $activeTenant->activeDiscoveryEngineLabel() }}
+    </span>
   </div>
 
   @if($tab === 'approvals')
@@ -67,7 +71,106 @@
         <p class="text-mute">No approval items found.</p>
       @endforelse
     </div>
+  @elseif($tab === 'followups')
+    <div class="v-card rv">
+      <div class="v-card-hd flex-wrap gap-2">
+        <div>
+          <h3>+2h / +24h / +72h Automated Follow-Up Cadence</h3>
+          <span class="mono">Stops automatically on reply, payment, human takeover, or "STOP" opt-out</span>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="v-badge {{ $activeTenant->followup_mode === 'auto_dispatch' ? 'live' : 'cyan' }}">
+            Mode: {{ $activeTenant->followup_mode === 'auto_dispatch' ? 'Auto-Dispatch' : 'Approval Queue' }}
+          </span>
+          <form method="POST" action="{{ route('app.followups.run') }}">
+            @csrf
+            <button class="v-btn ai sm" type="submit">Run Due Follow-Ups Now</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="v-table-wrap">
+        <table class="v-table">
+          <thead>
+            <tr><th>Lead</th><th>Step</th><th>Channel</th><th>Scheduled (WAT)</th><th>Status</th><th>Action</th></tr>
+          </thead>
+          <tbody>
+            @forelse(($sequences ?? []) as $seq)
+              <tr>
+                <td>
+                  <div style="font-weight:600">{{ $seq->lead?->business_name ?: ($seq->lead?->name ?: 'Deleted Lead') }}</div>
+                  <div class="text-mute" style="font-size:12px">{{ $seq->lead?->phone ?: $seq->lead?->email }}</div>
+                  @if($seq->message_body)
+                    <div style="font-size:11.5px;color:var(--v-dim);margin-top:4px;max-width:340px">{{ Str::limit($seq->message_body, 90) }}</div>
+                  @endif
+                </td>
+                <td><span class="v-badge blue">Step {{ $seq->step_number }} (+{{ $seq->delayHours() }}h)</span></td>
+                <td><span class="v-badge cyan">{{ $seq->channel }}</span></td>
+                <td style="font-family:var(--v-mono);font-size:12px">{{ $seq->scheduled_at->timezone('Africa/Lagos')->format('M j, g:i A') }}</td>
+                <td>
+                  <span class="v-badge {{ $seq->status === 'sent' ? 'live' : ($seq->status === 'cancelled' ? 'danger' : ($seq->status === 'queued' ? 'cyan' : 'sandbox')) }}">
+                    {{ strtoupper($seq->status) }}
+                  </span>
+                  @if($seq->cancel_reason)
+                    <div class="mono" style="font-size:10px;margin-top:3px">{{ $seq->cancel_reason }}</div>
+                  @endif
+                </td>
+                <td>
+                  @if(in_array($seq->status, ['pending', 'queued'], true))
+                    <form method="POST" action="{{ route('app.followups.cancel', $seq) }}">
+                      @csrf
+                      <button class="v-btn danger xs" type="submit">Cancel</button>
+                    </form>
+                  @else
+                    <span class="text-mute" style="font-size:11.5px">—</span>
+                  @endif
+                </td>
+              </tr>
+            @empty
+              <tr><td colspan="6" class="text-mute">No follow-up steps yet. Approve an outbound pitch or click "Enroll" on any lead in the pipeline.</td></tr>
+            @endforelse
+          </tbody>
+        </table>
+      </div>
+    </div>
   @else
+    <div class="v-card mb-3 rv">
+      <div class="v-card-hd flex-wrap gap-2">
+        <div>
+          <h3>Live Nigerian Lead Hunter</h3>
+          <span class="mono">Active engine: <strong>{{ $activeTenant->activeDiscoveryEngineLabel() }}</strong> — deduplicates by Place ID, phone, handle &amp; business name</span>
+        </div>
+        <a class="v-btn ghost xs" href="{{ route('app.settings', ['scope' => 'global']) }}">Configure Places Key</a>
+      </div>
+      <form method="POST" action="{{ route('app.leads.discover') }}" class="flex gap-2 flex-wrap items-end">
+        @csrf
+        <div class="v-field" style="flex:2;min-width:190px;margin-bottom:0">
+          <label class="v-label">Target Niche / Keyword</label>
+          <input class="v-input" name="niche" value="{{ $activeTenant->effectiveDiscoveryQueries()[0] ?? 'wig vendor' }}" placeholder="e.g. wig vendor, event planner">
+        </div>
+        <div class="v-field" style="flex:1;min-width:140px;margin-bottom:0">
+          <label class="v-label">Nigerian City</label>
+          <select class="v-select" name="city">
+            @foreach($activeTenant->effectiveDiscoveryCities() as $cityOpt)
+              <option value="{{ $cityOpt }}">{{ $cityOpt }}</option>
+            @endforeach
+            <option value="Enugu">Enugu</option>
+            <option value="Kano">Kano</option>
+            <option value="Benin City">Benin City</option>
+          </select>
+        </div>
+        <div class="v-field" style="width:92px;margin-bottom:0">
+          <label class="v-label">Batch</label>
+          <select class="v-select" name="limit">
+            <option value="3">3</option>
+            <option value="5" selected>5</option>
+            <option value="8">8</option>
+          </select>
+        </div>
+        <button class="v-btn ai" type="submit" data-mag>✦ Hunt Live Leads</button>
+      </form>
+    </div>
+
     <div class="v-grid-equal mb-3">
       <div class="v-card rv">
         <div class="v-card-hd"><h3>Add Prospect Manually</h3></div>
@@ -134,8 +237,18 @@
             @forelse($leads as $lead)
               <tr>
                 <td>
-                  <div style="font-weight:600">{{ $lead->business_name ?: $lead->name }}</div>
-                  <div class="text-mute" style="font-size:12px">{{ $lead->name }} @if($lead->social_handle)· <span class="text-cyan">{{ $lead->social_handle }}</span>@endif @if($lead->phone)· {{ $lead->phone }}@endif</div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span style="font-weight:600">{{ $lead->business_name ?: $lead->name }}</span>
+                    @if($lead->opted_out)
+                      <span class="v-badge danger" style="font-size:9.5px;padding:2px 6px">OPTED OUT</span>
+                    @endif
+                  </div>
+                  <div class="text-mute" style="font-size:12px">
+                    {{ $lead->name }}
+                    @if($lead->social_handle)· <span class="text-cyan">{{ $lead->social_handle }}</span>@endif
+                    @if($lead->phone)· {{ $lead->phone }}@endif
+                    @if($lead->website_url)· <a href="{{ $lead->website_url }}" target="_blank" rel="noopener" style="color:var(--v-cyan)">Site ↗</a>@endif
+                  </div>
                   @if($lead->draft_pitch)
                     <div style="font-size:11.5px;color:var(--v-dim);margin-top:4px;max-width:360px">{{ Str::limit($lead->draft_pitch, 95) }}</div>
                   @endif
@@ -158,8 +271,18 @@
                       @csrf
                       <button class="v-btn ai xs" type="submit">✦ Score</button>
                     </form>
+                    @if(!$lead->opted_out && ($lead->phone || $lead->email))
+                      <form method="POST" action="{{ route('app.leads.enroll-followup', $lead) }}">
+                        @csrf
+                        <button class="v-btn ghost xs" type="submit">+2h/24h/72h</button>
+                      </form>
+                    @endif
+                    <form method="POST" action="{{ route('app.leads.toggle-optout', $lead) }}">
+                      @csrf
+                      <button class="v-btn {{ $lead->opted_out ? 'success' : 'danger' }} xs" type="submit">{{ $lead->opted_out ? 'Restore' : 'Opt-Out' }}</button>
+                    </form>
                     @if($lead->wa_handoff_url)
-                      <button class="v-btn ghost xs" type="button" onclick="Valtora.copyText('{{ e($lead->wa_handoff_url) }}', this)">Copy wa.me</button>
+                      <button class="v-btn ghost xs" type="button" onclick="Valtora.copyText('{{ e($lead->wa_handoff_url) }}', this)">wa.me</button>
                     @endif
                   </div>
                 </td>

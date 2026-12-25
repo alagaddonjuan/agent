@@ -16,6 +16,8 @@ class Lead extends Model
         'phone',
         'email',
         'social_handle',
+        'website_url',
+        'place_id',
         'city',
         'source',
         'stage',
@@ -27,6 +29,7 @@ class Lead extends Model
         'attribution_ref',
         'autopilot_enabled',
         'escalated_to_human',
+        'opted_out',
         'attributed_revenue',
         'metadata',
         'last_contacted_at',
@@ -38,6 +41,7 @@ class Lead extends Model
             'ai_score' => 'integer',
             'autopilot_enabled' => 'boolean',
             'escalated_to_human' => 'boolean',
+            'opted_out' => 'boolean',
             'attributed_revenue' => 'decimal:2',
             'metadata' => 'array',
             'last_contacted_at' => 'datetime',
@@ -62,5 +66,10 @@ class Lead extends Model
     public function revenueAttributions(): HasMany
     {
         return $this->hasMany(RevenueAttribution::class);
+    }
+
+    public function followupSequences(): HasMany
+    {
+        return $this->hasMany(FollowupSequence::class)->orderBy('step_number');
     }
 }

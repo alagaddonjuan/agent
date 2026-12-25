@@ -153,6 +153,9 @@ class WebhookProcessorService
                         'status' => 'pending',
                     ]);
                     $lead->update(['stage' => 'approval_pending']);
+                    if ($tenant->auto_followup_enabled) {
+                        app(FollowupEngineService::class)->enrollLead($tenant, $lead);
+                    }
 
                     return 'Queued empty-store WhatsApp recovery nudge in Approvals.';
                 }
@@ -172,6 +175,9 @@ class WebhookProcessorService
                     'status' => 'pending',
                 ]);
                 $lead->update(['stage' => 'approval_pending']);
+                if ($tenant->auto_followup_enabled) {
+                    app(FollowupEngineService::class)->enrollLead($tenant, $lead);
+                }
 
                 return 'Queued unpublished-event recovery nudge in Approvals.';
 
@@ -200,6 +206,9 @@ class WebhookProcessorService
                     'draft_content' => "Hi {$firstName}, your ₦{$amount} checkout is still saved. Need help completing payment safely via " . ($tenant->slug === 'eventio' ? 'RexPay?' : 'Q4I Escrow Vault?') . ' ' . ($data['checkout_url'] ?? $tenant->product_url),
                     'status' => 'pending',
                 ]);
+                if ($tenant->auto_followup_enabled) {
+                    app(FollowupEngineService::class)->enrollLead($tenant, $lead);
+                }
 
                 return 'Queued abandoned checkout recovery nudge.';
 
@@ -227,6 +236,7 @@ class WebhookProcessorService
                     'stage' => 'paid',
                     'attributed_revenue' => $newTotal,
                 ]);
+                app(FollowupEngineService::class)->cancelForLead($lead, 'converted_paid');
 
                 // Cross-sell Q4I CRM & Hosting once a user crosses meaningful GMV
                 if ($newTotal >= 100000) {

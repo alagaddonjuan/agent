@@ -20,14 +20,18 @@ class PlatformSetting extends Model
         'whatsapp_display_number',
         'whatsapp_access_token',
         'whatsapp_verify_token',
+        'google_places_api_key',
         'founder_alert_phone',
         'founder_alert_email',
+        'auto_discovery_enabled',
+        'auto_followup_enabled',
     ];
 
     protected $hidden = [
         'gemini_api_key',
         'at_api_key',
         'whatsapp_access_token',
+        'google_places_api_key',
     ];
 
     protected function casts(): array
@@ -36,6 +40,9 @@ class PlatformSetting extends Model
             'gemini_api_key' => 'encrypted',
             'at_api_key' => 'encrypted',
             'whatsapp_access_token' => 'encrypted',
+            'google_places_api_key' => 'encrypted',
+            'auto_discovery_enabled' => 'boolean',
+            'auto_followup_enabled' => 'boolean',
         ];
     }
 

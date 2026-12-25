@@ -36,6 +36,10 @@ Route::middleware('auth')->prefix('app')->name('app.')->group(function () {
     Route::post('/leads/import', [DashboardController::class, 'importLeadsCsv'])->name('leads.import');
     Route::post('/leads/discover', [DashboardController::class, 'runDiscoveryBatch'])->name('leads.discover');
     Route::post('/leads/{lead}/score', [DashboardController::class, 'scoreLead'])->name('leads.score');
+    Route::post('/leads/{lead}/enroll-followup', [DashboardController::class, 'enrollLeadFollowup'])->name('leads.enroll-followup');
+    Route::post('/leads/{lead}/toggle-optout', [DashboardController::class, 'toggleLeadOptOut'])->name('leads.toggle-optout');
+    Route::post('/followups/run', [DashboardController::class, 'runFollowups'])->name('followups.run');
+    Route::post('/followups/{sequence}/cancel', [DashboardController::class, 'cancelFollowup'])->name('followups.cancel');
     Route::post('/approvals/{approval}', [DashboardController::class, 'handleApproval'])->name('approvals.handle');
 
     Route::get('/inbox', [DashboardController::class, 'inbox'])->name('inbox');

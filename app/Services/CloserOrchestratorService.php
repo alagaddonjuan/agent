@@ -11,7 +11,8 @@ class CloserOrchestratorService
 {
     public function __construct(
         protected GeminiAgentService $gemini,
-        protected WhatsAppCloudService $whatsapp
+        protected WhatsAppCloudService $whatsapp,
+        protected FollowupEngineService $followups
     ) {
     }
 
@@ -87,6 +88,62 @@ class CloserOrchestratorService
         ]);
 
         $lead->update(['last_contacted_at' => now()]);
+
+        // Any inbound message cancels pending follow-up nudges immediately
+        $this->followups->cancelForLead($lead, 'lead_replied_inbound');
+
+        // Honor STOP / unsubscribe opt-out requests immediately
+        $normalizedText = strtolower(trim((string) preg_replace('/[^a-z0-9\s\'-]+/i', '', $body)));
+        $optOutKeywords = ['stop', 'unsubscribe', 'opt out', 'opt-out', 'remove me', "don't text me", 'do not message'];
+        if (in_array($normalizedText, $optOutKeywords, true)) {
+            $lead->update([
+                'opted_out' => true,
+                'autopilot_enabled' => false,
+            ]);
+            $this->followups->cancelForLead($lead, 'lead_opted_out');
+            $conversation->update(['status' => 'human_takeover']);
+
+            $confirmText = "You're unsubscribed from {$tenant->name} follow-ups. We won't message you again — reply anytime if you ever need help.";
+            $deliveryStatus = 'simulated';
+            $outboundExternalId = null;
+
+            if ($channel === 'whatsapp' && $sendViaWhatsApp && $lead->phone) {
+                $sendResult = $this->whatsapp->sendTextMessage($tenant, $lead->phone, $confirmText);
+                $deliveryStatus = $sendResult['status'];
+                $outboundExternalId = $sendResult['external_message_id'];
+            } elseif ($channel === 'widget') {
+                $deliveryStatus = 'delivered';
+            }
+
+            $outbound = Message::create([
+                'conversation_id' => $conversation->id,
+                'tenant_id' => $tenant->id,
+                'direction' => 'outbound',
+                'sender_type' => 'ai_agent',
+                'body' => $confirmText,
+                'external_message_id' => $outboundExternalId,
+                'delivery_status' => $deliveryStatus,
+            ]);
+
+            Q4iSenderService::recordActivity(
+                tenant: $tenant,
+                category: 'system',
+                title: "Opt-Out Honored: {$lead->name}",
+                details: 'Lead replied with opt-out keyword; all follow-ups cancelled and autopilot paused.',
+                leadId: $lead->id,
+                channel: $channel,
+                status: 'warning'
+            );
+
+            return [
+                'lead' => $lead->fresh(),
+                'conversation' => $conversation->fresh(),
+                'inbound' => $inbound,
+                'outbound' => $outbound,
+                'ai_skipped' => true,
+                'reason' => 'lead_opted_out',
+            ];
+        }
 
         // Respect Human Takeover / Autopilot pause
         if ($conversation->status === 'human_takeover' || !$lead->autopilot_enabled) {
