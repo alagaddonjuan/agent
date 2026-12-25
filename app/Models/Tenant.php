@@ -36,6 +36,8 @@ class Tenant extends Model
         'product_brain',
         'discovery_queries',
         'discovery_cities',
+        'discovery_batch_size',
+        'auto_dispatch_discovery',
         'auto_discovery_enabled',
         'auto_followup_enabled',
         'followup_mode',
@@ -59,6 +61,8 @@ class Tenant extends Model
             'product_brain' => 'array',
             'discovery_queries' => 'array',
             'discovery_cities' => 'array',
+            'discovery_batch_size' => 'integer',
+            'auto_dispatch_discovery' => 'boolean',
             'auto_discovery_enabled' => 'boolean',
             'auto_followup_enabled' => 'boolean',
         ];
@@ -123,7 +127,12 @@ class Tenant extends Model
             return $configured;
         }
 
-        return ['Lagos', 'Abuja', 'Port Harcourt', 'Ibadan'];
+        return ['Lagos, Nigeria', 'Abuja, Nigeria', 'Port Harcourt, Nigeria', 'Ibadan, Nigeria', 'Accra, Ghana'];
+    }
+
+    public function effectiveDiscoveryBatchSize(): int
+    {
+        return max(1, min(20, (int) ($this->discovery_batch_size ?: 10)));
     }
 
     public function effectiveGooglePlacesKey(): ?string

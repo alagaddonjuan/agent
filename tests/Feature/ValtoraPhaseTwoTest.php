@@ -206,17 +206,21 @@ class ValtoraPhaseTwoTest extends TestCase
             'type' => 'followup_step',
         ]);
 
-        // Switch to auto_dispatch and run step 3 (SMS) at 22:00 WAT -> held for next 08:05 WAT!
+        // Switch to auto_dispatch and run at 22:00 WAT:
+        // Step 2 (SMS) MUST be deferred to next 08:05 WAT; Step 3 (Email) sends 24/7.
         $social->update(['followup_mode' => 'auto_dispatch']);
         $nightWat = Carbon::create(2026, 12, 28, 22, 0, 0, 'Africa/Lagos')->utc();
+        $step2 = FollowupSequence::where('lead_id', $lead->id)->where('step_number', 2)->firstOrFail();
         $step3 = FollowupSequence::where('lead_id', $lead->id)->where('step_number', 3)->firstOrFail();
+        $step2->update(['scheduled_at' => $nightWat->copy()->subMinutes(15)]);
         $step3->update(['scheduled_at' => $nightWat->copy()->subMinutes(10)]);
-        // Advance step 2 so we test step 2 sent + step 3 deferred
+
         $statsAuto = $engine->processDueFollowups($social, $nightWat);
         $this->assertEquals(1, $statsAuto['sent']);
         $this->assertEquals(1, $statsAuto['deferred_wat']);
-        $this->assertEquals('pending', $step3->fresh()->status);
-        $this->assertEquals('08:05', $step3->fresh()->scheduled_at->timezone('Africa/Lagos')->format('H:i'));
+        $this->assertEquals('sent', $step3->fresh()->status);
+        $this->assertEquals('pending', $step2->fresh()->status);
+        $this->assertEquals('08:05', $step2->fresh()->scheduled_at->timezone('Africa/Lagos')->format('H:i'));
     }
 
     public function test_inbound_reply_stop_optout_and_paid_webhook_cancel_followups(): void
@@ -300,5 +304,132 @@ class ValtoraPhaseTwoTest extends TestCase
             ->assertSee('Autonomous Discovery')
             ->assertSee('q4i:run-followups')
             ->assertSee('q4i:discover-leads');
+    }
+
+    public function test_regional_targeting_batch_12_and_smart_cold_routing(): void
+    {
+        PlatformSetting::current()->update([
+            'google_places_api_key' => 'fake-places-key-region',
+            'whatsapp_phone_number_id' => '1605724782624351',
+            'whatsapp_access_token' => 'fake-wa-token',
+        ]);
+
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+
+        $places = [];
+        for ($i = 1; $i <= 12; $i++) {
+            $places[] = [
+                'id' => "ChIJ_ACCRA_{$i}",
+                'displayName' => ['text' => "Accra Boutique {$i}"],
+                'formattedAddress' => "Osu Street {$i}, Accra",
+                'internationalPhoneNumber' => '+23324000' . str_pad((string) $i, 4, '0', STR_PAD_LEFT),
+                'websiteUri' => "https://accraboutique{$i}.gh",
+            ];
+        }
+
+        Http::fake([
+            'places.googleapis.com/*' => function ($request) use ($places) {
+                $this->assertEquals('wig vendor in Accra, Ghana', $request['textQuery']);
+                $this->assertEquals(12, $request['maxResultCount']);
+
+                return Http::response(['places' => $places], 200);
+            },
+        ]);
+
+        $res = app(LeadDiscoveryService::class)->discoverForTenant($social, 'wig vendor', 'Accra, Ghana', 12);
+
+        $this->assertEquals('google_places', $res['engine']);
+        $this->assertEquals(12, $res['created']);
+        $this->assertEquals(0, ApprovalItem::where('tenant_id', $social->id)->where('title', 'like', '%Accra Boutique%')->where('channel', 'whatsapp')->count());
+        $this->assertEquals(12, ApprovalItem::where('tenant_id', $social->id)->where('title', 'like', '%Accra Boutique%')->where('channel', 'sms')->count());
+    }
+
+    public function test_smart_channel_routes_whatsapp_only_with_open_24h_window_and_reroutes_cold_followups(): void
+    {
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+        $social->update(['followup_mode' => 'auto_dispatch']);
+
+        // Cold lead with NO WhatsApp window -> enrolled on email/sms, NOT whatsapp
+        $cold = Lead::create([
+            'tenant_id' => $social->id,
+            'name' => 'Cold Lead',
+            'phone' => '+2348039990001',
+            'email' => 'cold@example.ng',
+            'source' => 'manual',
+            'stage' => 'approval_pending',
+            'autopilot_enabled' => true,
+        ]);
+
+        $engine = app(FollowupEngineService::class);
+        $engine->enrollLead($social, $cold);
+        $this->assertEquals(0, FollowupSequence::where('lead_id', $cold->id)->where('channel', 'whatsapp')->count());
+
+        // Force a cold WhatsApp step to verify auto_dispatch reroutes to SMS at daytime WAT
+        $seq = FollowupSequence::where('lead_id', $cold->id)->where('step_number', 1)->firstOrFail();
+        $dayWat = Carbon::create(2026, 12, 25, 11, 0, 0, 'Africa/Lagos')->utc();
+        $seq->update(['channel' => 'whatsapp', 'scheduled_at' => $dayWat->copy()->subMinutes(5)]);
+
+        $stats = $engine->processDueFollowups($social, $dayWat);
+        $this->assertEquals(1, $stats['sent']);
+        $this->assertEquals('sms', $seq->fresh()->channel);
+
+        // Warm lead WITH open 24h WhatsApp window -> Step 1 routes directly to WhatsApp
+        $warm = Lead::create([
+            'tenant_id' => $social->id,
+            'name' => 'Warm Lead',
+            'phone' => '+2348039990002',
+            'email' => 'warm@example.ng',
+            'source' => 'whatsapp_inbound',
+            'stage' => 'conversing',
+            'autopilot_enabled' => true,
+        ]);
+        $warm->conversations()->create([
+            'tenant_id' => $social->id,
+            'channel' => 'whatsapp',
+            'status' => 'ai_active',
+            'window_expires_at' => now()->addHours(18),
+        ]);
+
+        $engine->enrollLead($social, $warm);
+        $this->assertEquals('whatsapp', FollowupSequence::where('lead_id', $warm->id)->where('step_number', 1)->firstOrFail()->channel);
+    }
+
+    public function test_bulk_approve_all_pending_and_workspace_batch_size_settings(): void
+    {
+        $admin = User::where('email', 'admin@q4iltd.com')->firstOrFail();
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+
+        $this->actingAs($admin)->post('/app/tenant/switch', ['tenant_id' => $social->id]);
+
+        // Save batch size 15 + auto_dispatch_discovery
+        $this->actingAs($admin)->post('/app/settings', [
+            'name' => 'Q4I Social Commerce',
+            'product_url' => 'https://pay.q4iltd.com/social-commerce',
+            'status' => 'live',
+            'currency' => 'NGN',
+            'daily_outbound_cap' => 50,
+            'ai_model_fast' => 'gemini-3.6-flash',
+            'ai_model_reasoning' => 'gemini-3.6-flash',
+            'discovery_batch_size' => 15,
+            'auto_dispatch_discovery' => '1',
+            'auto_discovery_enabled' => '1',
+            'auto_followup_enabled' => '1',
+            'followup_mode' => 'approval_queue',
+            'discovery_cities_csv' => 'Lagos, Nigeria, Accra, Ghana',
+        ])->assertRedirect();
+
+        $this->assertEquals(15, $social->fresh()->effectiveDiscoveryBatchSize());
+        $this->assertTrue($social->fresh()->auto_dispatch_discovery);
+
+        // Bulk approve all pending items (3 seeded pending items)
+        $pendingCount = ApprovalItem::where('tenant_id', $social->id)->where('status', 'pending')->count();
+        $this->assertGreaterThan(0, $pendingCount);
+
+        $this->actingAs($admin)->post('/app/approvals/approve-all')->assertRedirect();
+        $this->assertEquals(0, ApprovalItem::where('tenant_id', $social->id)->where('status', 'pending')->count());
+
+        // Discovery command honors workspace batch size 15 (and auto-dispatches SMS)
+        $this->artisan('q4i:discover-leads --tenant=social-commerce')->assertExitCode(0);
+        $this->assertEquals(15, Lead::where('tenant_id', $social->id)->where('source', 'sandbox_signal')->count());
     }
 }

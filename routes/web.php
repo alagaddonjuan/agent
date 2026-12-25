@@ -40,6 +40,7 @@ Route::middleware('auth')->prefix('app')->name('app.')->group(function () {
     Route::post('/leads/{lead}/toggle-optout', [DashboardController::class, 'toggleLeadOptOut'])->name('leads.toggle-optout');
     Route::post('/followups/run', [DashboardController::class, 'runFollowups'])->name('followups.run');
     Route::post('/followups/{sequence}/cancel', [DashboardController::class, 'cancelFollowup'])->name('followups.cancel');
+    Route::post('/approvals/approve-all', [DashboardController::class, 'approveAllPending'])->name('approvals.approve-all');
     Route::post('/approvals/{approval}', [DashboardController::class, 'handleApproval'])->name('approvals.handle');
 
     Route::get('/inbox', [DashboardController::class, 'inbox'])->name('inbox');

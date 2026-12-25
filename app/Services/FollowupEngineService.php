@@ -44,10 +44,18 @@ class FollowupEngineService
         }
 
         $base = $baseTime ? $baseTime->copy() : now();
+        $hasWaWindow = $lead->hasOpenWhatsAppWindow($base);
 
-        $step1Channel = filled($lead->phone) ? 'whatsapp' : 'email';
-        $step2Channel = filled($lead->email) ? 'email' : 'whatsapp';
-        $step3Channel = filled($lead->phone) ? 'sms' : 'email';
+        // Respect Meta's 24h window: only route cold follow-ups to WhatsApp if the window is open
+        $step1Channel = ($hasWaWindow && filled($lead->phone))
+            ? 'whatsapp'
+            : (filled($lead->email) ? 'email' : 'sms');
+
+        $step2Channel = filled($lead->phone)
+            ? ($step1Channel === 'sms' && filled($lead->email) ? 'email' : 'sms')
+            : 'email';
+
+        $step3Channel = filled($lead->email) ? 'email' : 'sms';
 
         $steps = [
             ['step' => 1, 'delay_hours' => 2, 'channel' => $step1Channel],
@@ -183,14 +191,21 @@ class FollowupEngineService
 
             if ($tenant->followup_mode === 'auto_dispatch') {
                 $dispatchStatus = 'skipped';
+                $channel = $seq->channel;
 
-                if ($seq->channel === 'whatsapp' && filled($lead->phone)) {
+                // Prevent Meta #131047 error: reroute cold WhatsApp follow-ups without an open 24h window
+                if ($channel === 'whatsapp' && !$lead->hasOpenWhatsAppWindow($clock)) {
+                    $channel = filled($lead->phone) ? 'sms' : (filled($lead->email) ? 'email' : 'whatsapp');
+                }
+
+                if ($channel === 'whatsapp' && filled($lead->phone)) {
                     $res = $this->whatsapp->sendTextMessage($tenant, $lead->phone, $body);
                     $dispatchStatus = $res['ok'] ? 'sent' : 'skipped';
-                } elseif ($seq->channel === 'sms' && filled($lead->phone)) {
+                } elseif ($channel === 'sms' && filled($lead->phone)) {
                     $res = $this->sender->sendSms($tenant, $lead->phone, $body, 'promotional', $clock);
                     if (($res['status'] ?? '') === 'scheduled' && !empty($res['scheduled_for'])) {
                         $seq->update([
+                            'channel' => $channel,
                             'scheduled_at' => $res['scheduled_for'],
                             'message_body' => $body,
                         ]);
@@ -199,7 +214,7 @@ class FollowupEngineService
                         continue;
                     }
                     $dispatchStatus = $res['ok'] ? 'sent' : 'skipped';
-                } elseif ($seq->channel === 'email' && filled($lead->email)) {
+                } elseif ($channel === 'email' && filled($lead->email)) {
                     $res = $this->sender->sendEmail(
                         toEmail: $lead->email,
                         subject: "Quick follow-up — {$tenant->name}",
@@ -213,6 +228,7 @@ class FollowupEngineService
                 }
 
                 $seq->update([
+                    'channel' => $channel,
                     'status' => $dispatchStatus,
                     'sent_at' => $dispatchStatus === 'sent' ? $clock : null,
                     'message_body' => $body,
@@ -228,9 +244,9 @@ class FollowupEngineService
                         tenant: $tenant,
                         category: 'followup',
                         title: "Auto Follow-Up Step {$seq->step_number} (+{$hours}h): {$label}",
-                        details: "Dispatched via {$seq->channel}.",
+                        details: "Dispatched via {$channel}.",
                         leadId: $lead->id,
-                        channel: $seq->channel,
+                        channel: $channel,
                         status: 'success'
                     );
                 }

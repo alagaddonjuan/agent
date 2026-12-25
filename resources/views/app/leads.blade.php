@@ -26,9 +26,17 @@
 
   @if($tab === 'approvals')
     <div class="v-card rv">
-      <div class="v-card-hd">
+      <div class="v-card-hd flex-wrap gap-2">
         <h3>Human-in-the-Loop Outbound Queue</h3>
-        <span class="v-badge sandbox">Safe Rate Cap: {{ $sentToday }} / {{ $activeTenant->daily_outbound_cap }} today</span>
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="v-badge sandbox">Safe Rate Cap: {{ $sentToday }} / {{ $activeTenant->daily_outbound_cap }} today</span>
+          @if($navPendingApprovals > 0)
+            <form method="POST" action="{{ route('app.approvals.approve-all') }}" onsubmit="return confirm('Approve & dispatch all {{ $navPendingApprovals }} pending item(s) within your daily cap?')">
+              @csrf
+              <button class="v-btn success sm" type="submit">✓ Approve All Pending ({{ $navPendingApprovals }})</button>
+            </form>
+          @endif
+        </div>
       </div>
       @forelse($approvals as $item)
         <div class="v-ap-item">
@@ -46,6 +54,11 @@
           @if($item->status === 'pending')
             <form method="POST" action="{{ route('app.approvals.handle', $item) }}">
               @csrf
+              @if($item->channel === 'whatsapp' && !$item->lead?->hasOpenWhatsAppWindow())
+                <div class="mono mb-2" style="color:var(--v-warning);font-size:10.5px">
+                  ⚠ Cold lead (no active 24h WhatsApp chat) — switch to SMS or Email for instant delivery (both carry your wa.me link).
+                </div>
+              @endif
               <textarea class="v-textarea mb-2" name="draft_content" rows="3">{{ $item->draft_content }}</textarea>
               <div class="flex items-center justify-between flex-wrap gap-2">
                 <div class="flex gap-2 items-center flex-wrap">
@@ -137,34 +150,39 @@
     <div class="v-card mb-3 rv">
       <div class="v-card-hd flex-wrap gap-2">
         <div>
-          <h3>Live Nigerian Lead Hunter</h3>
-          <span class="mono">Active engine: <strong>{{ $activeTenant->activeDiscoveryEngineLabel() }}</strong> — deduplicates by Place ID, phone, handle &amp; business name</span>
+          <h3>Live Regional Lead Hunter</h3>
+          <span class="mono">Active engine: <strong>{{ $activeTenant->activeDiscoveryEngineLabel() }}</strong> — target any city, region or country (up to 20 leads/hunt)</span>
         </div>
         <a class="v-btn ghost xs" href="{{ route('app.settings', ['scope' => 'global']) }}">Configure Places Key</a>
       </div>
+      @php
+        $presetRegions = array_values(array_unique(array_merge(
+          $activeTenant->effectiveDiscoveryCities(),
+          ['Lagos, Nigeria', 'Lekki Lagos, Nigeria', 'Abuja, Nigeria', 'Port Harcourt, Nigeria', 'Ibadan, Nigeria', 'Enugu, Nigeria', 'Kano, Nigeria', 'Accra, Ghana', 'Kumasi, Ghana', 'Abidjan, Ivory Coast', 'Nairobi, Kenya', 'London, UK', 'Maryland, USA']
+        )));
+        $defaultBatch = $activeTenant->effectiveDiscoveryBatchSize();
+      @endphp
       <form method="POST" action="{{ route('app.leads.discover') }}" class="flex gap-2 flex-wrap items-end">
         @csrf
         <div class="v-field" style="flex:2;min-width:190px;margin-bottom:0">
           <label class="v-label">Target Niche / Keyword</label>
           <input class="v-input" name="niche" value="{{ $activeTenant->effectiveDiscoveryQueries()[0] ?? 'wig vendor' }}" placeholder="e.g. wig vendor, event planner">
         </div>
-        <div class="v-field" style="flex:1;min-width:140px;margin-bottom:0">
-          <label class="v-label">Nigerian City</label>
-          <select class="v-select" name="city">
-            @foreach($activeTenant->effectiveDiscoveryCities() as $cityOpt)
-              <option value="{{ $cityOpt }}">{{ $cityOpt }}</option>
+        <div class="v-field" style="flex:1;min-width:180px;margin-bottom:0">
+          <label class="v-label">City / Region / Country</label>
+          <input class="v-input" name="region" list="q4iRegions" value="{{ $activeTenant->effectiveDiscoveryCities()[0] ?? 'Lagos, Nigeria' }}" placeholder="e.g. Accra, Ghana">
+          <datalist id="q4iRegions">
+            @foreach($presetRegions as $regionOpt)
+              <option value="{{ $regionOpt }}"></option>
             @endforeach
-            <option value="Enugu">Enugu</option>
-            <option value="Kano">Kano</option>
-            <option value="Benin City">Benin City</option>
-          </select>
+          </datalist>
         </div>
-        <div class="v-field" style="width:92px;margin-bottom:0">
+        <div class="v-field" style="width:98px;margin-bottom:0">
           <label class="v-label">Batch</label>
           <select class="v-select" name="limit">
-            <option value="3">3</option>
-            <option value="5" selected>5</option>
-            <option value="8">8</option>
+            @foreach([5, 10, 15, 20] as $sz)
+              <option value="{{ $sz }}" {{ ($defaultBatch >= $sz && ($sz === 20 || $defaultBatch < $sz + 5)) ? 'selected' : '' }}>{{ $sz }}</option>
+            @endforeach
           </select>
         </div>
         <button class="v-btn ai" type="submit" data-mag>✦ Hunt Live Leads</button>

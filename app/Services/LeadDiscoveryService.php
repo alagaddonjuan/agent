@@ -19,15 +19,16 @@ class LeadDiscoveryService
     }
 
     /**
-     * Discover real Nigerian leads using Google Places API (New), Live Web Search grounding, or deterministic Sandbox fallback.
+     * Discover real prospects using Google Places API (New), Live Web Search grounding, or deterministic Sandbox fallback.
+     * Supports any City, Region, or Country and batch sizes up to 20.
      */
     public function discoverForTenant(
         Tenant $tenant,
         ?string $customNiche = null,
         ?string $customCity = null,
-        int $limit = 5
+        int $limit = 10
     ): array {
-        $limit = max(1, min(10, $limit));
+        $limit = max(1, min(20, $limit));
         $queries = $tenant->effectiveDiscoveryQueries();
         $cities = $tenant->effectiveDiscoveryCities();
 
@@ -38,7 +39,7 @@ class LeadDiscoveryService
         $engine = 'sandbox_signal';
         $candidates = [];
 
-        // Engine 1: Google Places API (New) — best structured Nigerian phone numbers & Place IDs
+        // Engine 1: Google Places API (New) — best structured phone numbers & Place IDs
         $placesKey = $tenant->effectiveGooglePlacesKey();
         if (filled($placesKey)) {
             $places = $this->searchGooglePlaces($placesKey, $niche, $city, $limit);
@@ -72,11 +73,16 @@ class LeadDiscoveryService
         // Engine 3: Deterministic sandbox fallback for offline local dev / automated tests
         if (empty($candidates)) {
             $engine = 'sandbox_signal';
-            $candidates = $this->sandboxCandidates($tenant, $niche, $city, min($limit, 3));
+            $candidates = $this->sandboxCandidates($tenant, $niche, $city, $limit);
         }
 
         $createdLeads = [];
         $skippedDuplicates = 0;
+        $autoDispatched = 0;
+        $sentToday = ApprovalItem::where('tenant_id', $tenant->id)
+            ->where('status', 'approved')
+            ->whereDate('approved_at', today())
+            ->count();
 
         foreach ($candidates as $cand) {
             if (count($createdLeads) >= $limit) {
@@ -108,6 +114,7 @@ class LeadDiscoveryService
                 'attribution_ref' => 'auto_hunt_' . now()->format('Ymd'),
                 'metadata' => array_filter([
                     'niche' => $niche,
+                    'region' => $city,
                     'engine' => $engine,
                     'signal_note' => $cand['signal_note'] ?? null,
                     'source_url' => $cand['source_url'] ?? null,
@@ -129,6 +136,46 @@ class LeadDiscoveryService
             ]);
 
             $channel = $this->pickBestChannel($tenant, $lead);
+            $draftBody = $scored['draft_pitch'] . "\n\nWhatsApp Handoff: {$handoffUrl}";
+
+            $approvalStatus = 'pending';
+            $approvedAt = null;
+            $scheduledFor = null;
+
+            if (
+                $tenant->auto_dispatch_discovery
+                && in_array($channel, ['sms', 'email'], true)
+                && $sentToday < $tenant->daily_outbound_cap
+            ) {
+                if ($channel === 'sms' && filled($lead->phone)) {
+                    $send = $this->sender->sendSms($tenant, $lead->phone, $draftBody, 'promotional');
+                    if (($send['status'] ?? '') === 'scheduled' && !empty($send['scheduled_for'])) {
+                        $approvalStatus = 'scheduled';
+                        $scheduledFor = $send['scheduled_for'];
+                    } elseif ($send['ok'] ?? false) {
+                        $approvalStatus = 'approved';
+                        $approvedAt = now();
+                        $sentToday++;
+                        $autoDispatched++;
+                    }
+                } elseif ($channel === 'email' && filled($lead->email)) {
+                    $send = $this->sender->sendEmail(
+                        toEmail: $lead->email,
+                        subject: "Quick idea for {$lead->business_name}",
+                        body: $draftBody,
+                        tenant: $tenant,
+                        waUrl: $handoffUrl,
+                        eyebrow: 'Q4I Outreach',
+                        headline: "Quick idea for {$lead->business_name}"
+                    );
+                    if ($send['ok'] ?? false) {
+                        $approvalStatus = 'approved';
+                        $approvedAt = now();
+                        $sentToday++;
+                        $autoDispatched++;
+                    }
+                }
+            }
 
             ApprovalItem::create([
                 'tenant_id' => $tenant->id,
@@ -136,9 +183,21 @@ class LeadDiscoveryService
                 'type' => 'outbound_pitch',
                 'channel' => $channel,
                 'title' => "Signal Hunt: {$lead->business_name} ({$lead->city})",
-                'draft_content' => $scored['draft_pitch'] . "\n\nWhatsApp Handoff: {$handoffUrl}",
-                'status' => 'pending',
+                'draft_content' => $draftBody,
+                'status' => $approvalStatus,
+                'scheduled_for' => $scheduledFor,
+                'approved_at' => $approvedAt,
             ]);
+
+            if ($approvalStatus === 'approved') {
+                $lead->update([
+                    'stage' => 'conversing',
+                    'last_contacted_at' => now(),
+                ]);
+                if ($tenant->auto_followup_enabled) {
+                    app(FollowupEngineService::class)->enrollLead($tenant, $lead);
+                }
+            }
 
             $createdLeads[] = $lead->fresh();
         }
@@ -149,18 +208,22 @@ class LeadDiscoveryService
             default => 'Sandbox',
         };
 
+        $dispatchNote = $autoDispatched > 0 ? ", auto-dispatched {$autoDispatched}" : '';
+
         Q4iSenderService::recordActivity(
             tenant: $tenant,
             category: 'discovery',
             title: "Lead Hunt ({$engineLabel}): {$niche} in {$city}",
-            details: 'Created ' . count($createdLeads) . " new lead(s), skipped {$skippedDuplicates} duplicate(s).",
+            details: 'Created ' . count($createdLeads) . " new lead(s){$dispatchNote}, skipped {$skippedDuplicates} duplicate(s).",
             channel: $engine,
             status: 'success',
             meta: [
                 'niche' => $niche,
                 'city' => $city,
+                'region' => $city,
                 'engine' => $engine,
                 'created' => count($createdLeads),
+                'auto_dispatched' => $autoDispatched,
                 'skipped_duplicates' => $skippedDuplicates,
             ]
         );
@@ -172,23 +235,24 @@ class LeadDiscoveryService
             'city' => $city,
             'query' => "{$niche} · {$city}",
             'created' => count($createdLeads),
+            'auto_dispatched' => $autoDispatched,
             'skipped_duplicates' => $skippedDuplicates,
             'leads' => $createdLeads,
         ];
     }
 
-    protected function searchGooglePlaces(string $apiKey, string $niche, string $city, int $limit): array
+    protected function searchGooglePlaces(string $apiKey, string $niche, string $region, int $limit): array
     {
         try {
-            $response = Http::timeout(20)
+            $response = Http::timeout(25)
                 ->withHeaders([
                     'X-Goog-Api-Key' => $apiKey,
                     'X-Goog-FieldMask' => 'places.id,places.displayName,places.formattedAddress,places.internationalPhoneNumber,places.websiteUri,places.rating,places.userRatingCount,places.primaryTypeDisplayName',
                     'Content-Type' => 'application/json',
                 ])
                 ->post('https://places.googleapis.com/v1/places:searchText', [
-                    'textQuery' => "{$niche} in {$city}, Nigeria",
-                    'maxResultCount' => min(10, $limit),
+                    'textQuery' => "{$niche} in {$region}",
+                    'maxResultCount' => min(20, $limit),
                 ]);
 
             if (!$response->successful()) {
@@ -216,7 +280,7 @@ class LeadDiscoveryService
                     'email' => null,
                     'social_handle' => null,
                     'website_url' => $place['websiteUri'] ?? null,
-                    'city' => $city,
+                    'city' => $region,
                     'source' => 'google_places',
                     'signal_note' => trim((string) ($place['primaryTypeDisplayName']['text'] ?? $niche) . ' · ' . ($place['formattedAddress'] ?? '')),
                     'rating' => $place['rating'] ?? null,
@@ -262,40 +326,68 @@ class LeadDiscoveryService
         return false;
     }
 
+    /**
+     * Smart Cold-Channel Routing:
+     * Only route to WhatsApp directly when the lead has an open 24h Meta conversation window.
+     * Cold leads start on SMS or Email (both include wa.me handoff link to open WhatsApp).
+     */
     protected function pickBestChannel(Tenant $tenant, Lead $lead): string
     {
-        if (filled($lead->phone) && $tenant->isWhatsAppLive()) {
+        if ($lead->hasOpenWhatsAppWindow() && filled($lead->phone) && $tenant->isWhatsAppLive()) {
             return 'whatsapp';
         }
-        if (filled($lead->phone)) {
+        if (filled($lead->phone) && $tenant->isSenderLive()) {
             return 'sms';
         }
         if (filled($lead->email)) {
             return 'email';
         }
+        if (filled($lead->phone)) {
+            return 'sms';
+        }
 
         return 'instagram_dm';
     }
 
-    protected function sandboxCandidates(Tenant $tenant, string $niche, string $city, int $count): array
+    protected function sandboxCandidates(Tenant $tenant, string $niche, string $region, int $count): array
     {
-        $pool = $tenant->slug === 'eventio'
+        $basePool = $tenant->slug === 'eventio'
             ? [
-                ['business_name' => 'Island Rooftop Sundowner', 'contact_name' => 'Kunle Adewale', 'phone' => '+234809' . rand(1000000, 9999999), 'social_handle' => '@islandsundowner_' . rand(10, 99), 'city' => $city, 'signal_note' => "Active {$niche} listing in {$city}"],
-                ['business_name' => 'Enugu Creators Fest', 'contact_name' => 'Ngozi Obi', 'phone' => '+234803' . rand(1000000, 9999999), 'social_handle' => '@enugucreators_' . rand(10, 99), 'city' => $city, 'signal_note' => "Upcoming {$niche} in {$city}"],
-                ['business_name' => 'Abuja Groove Live', 'contact_name' => 'Damilola Femi', 'phone' => '+234812' . rand(1000000, 9999999), 'social_handle' => '@abujagroove_' . rand(10, 99), 'city' => $city, 'signal_note' => "Live event promotion in {$city}"],
+                ['Island Rooftop Sundowner', 'Kunle Adewale'],
+                ['Creators Fest Live', 'Ngozi Obi'],
+                ['Groove Night Series', 'Damilola Femi'],
+                ['Tech & Founders Summit', 'Seyi Balogun'],
+                ['Comedy Unplugged', 'Uche Nnadi'],
+                ['Afrobeat Brunch', 'Tomiwa Adeyemi'],
             ]
             : [
-                ['business_name' => 'Arewa Modest Wear', 'contact_name' => 'Hauwa Musa', 'phone' => '+234806' . rand(1000000, 9999999), 'social_handle' => '@arewamodest_' . rand(10, 99), 'city' => $city, 'signal_note' => "Active {$niche} vendor in {$city}"],
-                ['business_name' => 'Gidi Watch Hub', 'contact_name' => 'Segun Peters', 'phone' => '+234814' . rand(1000000, 9999999), 'social_handle' => '@gidiwatch_' . rand(10, 99), 'city' => $city, 'signal_note' => "DM-for-price {$niche} seller in {$city}"],
-                ['business_name' => 'Lekki Silk Studio', 'contact_name' => 'Chiamaka Ojo', 'phone' => '+234809' . rand(1000000, 9999999), 'social_handle' => '@lekkisilk_' . rand(10, 99), 'city' => $city, 'signal_note' => "Growing {$niche} shop in {$city}"],
+                ['Arewa Modest Wear', 'Hauwa Musa'],
+                ['Gidi Watch Hub', 'Segun Peters'],
+                ['Silk & Lace Studio', 'Chiamaka Ojo'],
+                ['Glow Lab Skincare', 'Amaka Eze'],
+                ['Urban Kicks Plug', 'Ibrahim Danjuma'],
+                ['Velvet Wig Vault', 'Rukayat Bello'],
             ];
 
-        return array_map(fn (array $item) => array_merge([
-            'place_id' => null,
-            'email' => null,
-            'website_url' => null,
-            'source' => 'sandbox_signal',
-        ], $item), array_slice($pool, 0, $count));
+        $out = [];
+        for ($i = 0; $i < $count; $i++) {
+            [$biz, $contact] = $basePool[$i % count($basePool)];
+            $suffix = $i >= count($basePool) ? ' #' . ($i + 1) : '';
+            $cleanSlug = strtolower(preg_replace('/[^a-z0-9]/i', '', $biz));
+            $out[] = [
+                'place_id' => null,
+                'business_name' => $biz . $suffix,
+                'contact_name' => $contact,
+                'phone' => '+234809900' . str_pad((string) ($i + 1), 4, '0', STR_PAD_LEFT),
+                'email' => null,
+                'social_handle' => '@' . $cleanSlug . '_' . ($i + 1),
+                'website_url' => null,
+                'city' => $region,
+                'source' => 'sandbox_signal',
+                'signal_note' => "Active {$niche} signal in {$region}",
+            ];
+        }
+
+        return $out;
     }
 }

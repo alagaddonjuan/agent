@@ -199,11 +199,15 @@
               <input class="v-input" name="discovery_queries_csv" value="{{ old('discovery_queries_csv', implode(', ', $activeTenant->effectiveDiscoveryQueries())) }}">
             </div>
             <div class="v-field">
-              <label class="v-label">Target Nigerian Cities (comma-separated)</label>
-              <input class="v-input" name="discovery_cities_csv" value="{{ old('discovery_cities_csv', implode(', ', $activeTenant->effectiveDiscoveryCities())) }}">
+              <label class="v-label">Target Cities / Regions / Countries (comma-separated)</label>
+              <input class="v-input" name="discovery_cities_csv" value="{{ old('discovery_cities_csv', implode(', ', $activeTenant->effectiveDiscoveryCities())) }}" placeholder="Lagos, Nigeria, Abuja, Nigeria, Accra, Ghana">
             </div>
           </div>
           <div class="v-grid-equal" style="gap:12px;align-items:center">
+            <div class="v-field">
+              <label class="v-label">Daily Auto-Discovery Batch Size (1–20)</label>
+              <input class="v-input" type="number" name="discovery_batch_size" min="1" max="20" value="{{ old('discovery_batch_size', $activeTenant->effectiveDiscoveryBatchSize()) }}">
+            </div>
             <div class="v-field">
               <label class="v-label">Follow-Up Delivery Mode</label>
               <select class="v-select" name="followup_mode">
@@ -211,10 +215,11 @@
                 <option value="auto_dispatch" {{ ($activeTenant->followup_mode ?? '') === 'auto_dispatch' ? 'selected' : '' }}>Auto-Dispatch (Hands-Free)</option>
               </select>
             </div>
-            <div class="flex flex-col gap-2" style="font-size:12.5px">
-              <label class="flex items-center gap-2 text-mute"><input type="checkbox" name="auto_discovery_enabled" value="1" {{ $activeTenant->auto_discovery_enabled ? 'checked' : '' }}> Run daily auto-discovery cron for this workspace</label>
-              <label class="flex items-center gap-2 text-mute"><input type="checkbox" name="auto_followup_enabled" value="1" {{ $activeTenant->auto_followup_enabled ? 'checked' : '' }}> Auto-enroll unclosed leads (+2h / +24h / +72h)</label>
-            </div>
+          </div>
+          <div class="flex flex-col gap-2 mb-3" style="font-size:12.5px">
+            <label class="flex items-center gap-2 text-mute"><input type="checkbox" name="auto_discovery_enabled" value="1" {{ $activeTenant->auto_discovery_enabled ? 'checked' : '' }}> Run daily auto-discovery cron for this workspace</label>
+            <label class="flex items-center gap-2 text-mute"><input type="checkbox" name="auto_followup_enabled" value="1" {{ $activeTenant->auto_followup_enabled ? 'checked' : '' }}> Auto-enroll unclosed leads (+2h / +24h / +72h)</label>
+            <label class="flex items-center gap-2 text-mute"><input type="checkbox" name="auto_dispatch_discovery" value="1" {{ $activeTenant->auto_dispatch_discovery ? 'checked' : '' }}> Hands-free auto-dispatch for newly hunted cold leads (SMS &amp; Email, skips Approval Queue)</label>
           </div>
 
           <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px">
@@ -307,8 +312,8 @@ php artisan q4i:dispatch-scheduled-sms
 Follow-Up Cadence Cron (+2h / +24h / +72h):
 php artisan q4i:run-followups
 
-Daily Nigerian Lead Hunter Cron:
-php artisan q4i:discover-leads --limit=5</div>
+Daily Regional Lead Hunter Cron (uses each workspace's batch size):
+php artisan q4i:discover-leads</div>
       </div>
     </div>
   </div>

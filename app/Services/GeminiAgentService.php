@@ -130,9 +130,9 @@ class GeminiAgentService
     }
 
     /**
-     * Discover real Nigerian prospects via Gemini Interactions API with Google Search grounding.
+     * Discover real prospects via Gemini Interactions API with Google Search grounding for any city/region/country.
      */
-    public function discoverLeadsWithWebSearch(Tenant $tenant, string $niche, string $city, int $limit = 5): ?array
+    public function discoverLeadsWithWebSearch(Tenant $tenant, string $niche, string $region, int $limit = 10): ?array
     {
         $apiKey = $tenant->effectiveGeminiKey();
         if (!$apiKey) {
@@ -142,15 +142,15 @@ class GeminiAgentService
         $model = $tenant->effectiveAiModelReasoning();
         $endpoint = config('valtora.gemini.endpoint', 'https://generativelanguage.googleapis.com/v1beta/interactions');
         $revision = config('valtora.gemini.api_revision', '2026-05-20');
-        $timeout = (int) config('valtora.gemini.timeout', 30);
+        $timeout = (int) config('valtora.gemini.timeout', 40);
 
-        $systemInstruction = "You are a Nigerian B2B & SME lead researcher for {$tenant->name}. "
-            . 'Use Google Search to find REAL, currently active businesses or event organizers in Nigeria. '
+        $systemInstruction = "You are a B2B & SME lead researcher for {$tenant->name}. "
+            . 'Use Google Search to find REAL, currently active businesses or event organizers in the requested city, region, or country. '
             . 'CRITICAL: Never invent or guess phone numbers, email addresses, or social handles. '
             . 'If a field is not publicly listed in search results, return null for that field. '
             . 'Output ONLY a valid JSON array — no prose, no markdown explanation.';
 
-        $prompt = "Find up to {$limit} REAL {$niche} businesses or organizers actively operating in {$city}, Nigeria.\n"
+        $prompt = "Find up to {$limit} REAL {$niche} businesses or organizers actively operating in {$region}.\n"
             . "Return ONLY a JSON array where each element has exact keys:\n"
             . "business_name (string), contact_name (string or null), phone (string or null), email (string or null), "
             . "social_handle (string like @handle or null), website_url (string or null), city (string), "

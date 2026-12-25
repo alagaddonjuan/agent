@@ -289,19 +289,27 @@ class DashboardController extends Controller
         $tenant = $this->activeTenant($request);
         $data = $request->validate([
             'niche' => ['nullable', 'string', 'max:120'],
-            'city' => ['nullable', 'string', 'max:80'],
-            'limit' => ['nullable', 'integer', 'min:1', 'max:10'],
+            'region' => ['nullable', 'string', 'max:120'],
+            'city' => ['nullable', 'string', 'max:120'],
+            'limit' => ['nullable', 'integer', 'min:1', 'max:20'],
         ]);
+
+        $targetRegion = $data['region'] ?? $data['city'] ?? null;
+        $limit = (int) ($data['limit'] ?? $tenant->effectiveDiscoveryBatchSize());
 
         $res = $discovery->discoverForTenant(
             tenant: $tenant,
             customNiche: $data['niche'] ?? null,
-            customCity: $data['city'] ?? null,
-            limit: (int) ($data['limit'] ?? 4)
+            customCity: $targetRegion,
+            limit: $limit
         );
 
+        $dispatchBit = ($res['auto_dispatched'] ?? 0) > 0
+            ? ", auto-dispatched {$res['auto_dispatched']}"
+            : ', scored & queued pitches for approval';
+
         return redirect()->route('app.leads', ['tab' => 'approvals'])
-            ->with('status', "Lead Hunt ({$res['engine_label']} · {$res['query']}): discovered {$res['created']} fresh lead(s), skipped {$res['skipped_duplicates']} duplicate(s), scored & queued pitches for approval.");
+            ->with('status', "Lead Hunt ({$res['engine_label']} · {$res['query']}): discovered {$res['created']} fresh lead(s), skipped {$res['skipped_duplicates']} duplicate(s){$dispatchBit}.");
     }
 
     public function runFollowups(Request $request, FollowupEngineService $engine)
@@ -404,6 +412,57 @@ class DashboardController extends Controller
             ]);
         }
 
+        $res = $this->dispatchApprovalItem($tenant, $approval, $whatsapp, $sender);
+
+        return back()->with('status', $res['message']);
+    }
+
+    public function approveAllPending(Request $request, WhatsAppCloudService $whatsapp, Q4iSenderService $sender)
+    {
+        $tenant = $this->activeTenant($request);
+        $sentToday = $tenant->approvalItems()->where('status', 'approved')->whereDate('approved_at', today())->count();
+        $remaining = max(0, $tenant->daily_outbound_cap - $sentToday);
+
+        if ($remaining === 0) {
+            return back()->withErrors([
+                'cap' => "Daily outbound cap ({$tenant->daily_outbound_cap}/day) reached for {$tenant->name}. Increase cap in Settings first.",
+            ]);
+        }
+
+        $pending = $tenant->approvalItems()
+            ->with('lead')
+            ->where('status', 'pending')
+            ->orderBy('created_at')
+            ->get();
+
+        $approved = 0;
+        $scheduled = 0;
+        $skippedCap = 0;
+
+        foreach ($pending as $item) {
+            if ($approved >= $remaining) {
+                $skippedCap++;
+                continue;
+            }
+            $res = $this->dispatchApprovalItem($tenant, $item, $whatsapp, $sender);
+            if ($res['status'] === 'scheduled') {
+                $scheduled++;
+            } else {
+                $approved++;
+            }
+        }
+
+        $capNote = $skippedCap > 0 ? ", skipped {$skippedCap} (daily cap reached)" : '';
+
+        return back()->with('status', "Approved & dispatched {$approved} item(s), scheduled {$scheduled} for 08:05 WAT{$capNote}.");
+    }
+
+    protected function dispatchApprovalItem(
+        Tenant $tenant,
+        ApprovalItem $approval,
+        WhatsAppCloudService $whatsapp,
+        Q4iSenderService $sender
+    ): array {
         $deliveryNote = 'Queued & logged';
         if ($approval->lead && $approval->channel === 'whatsapp' && $approval->lead->phone) {
             $send = $whatsapp->sendTextMessage($tenant, $approval->lead->phone, $approval->draft_content);
@@ -446,7 +505,10 @@ class DashboardController extends Controller
                     status: 'pending'
                 );
 
-                return back()->with('status', ($send['note'] ?? 'Scheduled promotional SMS for 08:05 WAT.'));
+                return [
+                    'status' => 'scheduled',
+                    'message' => $send['note'] ?? 'Scheduled promotional SMS for 08:05 WAT.',
+                ];
             }
 
             $deliveryNote = $send['simulated']
@@ -488,7 +550,10 @@ class DashboardController extends Controller
             status: 'success'
         );
 
-        return back()->with('status', "Approved: {$approval->title} ({$deliveryNote}).");
+        return [
+            'status' => 'approved',
+            'message' => "Approved: {$approval->title} ({$deliveryNote}).",
+        ];
     }
 
     public function inbox(Request $request)
@@ -949,7 +1014,9 @@ class DashboardController extends Controller
             'auto_followup_enabled' => ['nullable', 'boolean'],
             'followup_mode' => ['nullable', 'in:approval_queue,auto_dispatch'],
             'discovery_queries_csv' => ['nullable', 'string', 'max:500'],
-            'discovery_cities_csv' => ['nullable', 'string', 'max:300'],
+            'discovery_cities_csv' => ['nullable', 'string', 'max:500'],
+            'discovery_batch_size' => ['nullable', 'integer', 'min:1', 'max:20'],
+            'auto_dispatch_discovery' => ['nullable', 'boolean'],
         ]);
 
         $parseCsv = fn (?string $csv) => filled($csv)
@@ -979,6 +1046,8 @@ class DashboardController extends Controller
             'monthly_price_ngn' => $data['monthly_price_ngn'] ?? 0,
             'auto_discovery_enabled' => $request->boolean('auto_discovery_enabled'),
             'auto_followup_enabled' => $request->boolean('auto_followup_enabled'),
+            'auto_dispatch_discovery' => $request->boolean('auto_dispatch_discovery'),
+            'discovery_batch_size' => (int) ($data['discovery_batch_size'] ?? 10),
             'followup_mode' => $data['followup_mode'] ?? 'approval_queue',
             'discovery_queries' => $parseCsv($data['discovery_queries_csv'] ?? null),
             'discovery_cities' => $parseCsv($data['discovery_cities_csv'] ?? null),

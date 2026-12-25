@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 class Lead extends Model
 {
@@ -71,5 +72,13 @@ class Lead extends Model
     public function followupSequences(): HasMany
     {
         return $this->hasMany(FollowupSequence::class)->orderBy('step_number');
+    }
+
+    public function hasOpenWhatsAppWindow(?Carbon $now = null): bool
+    {
+        return $this->conversations()
+            ->where('channel', 'whatsapp')
+            ->where('window_expires_at', '>', $now ?: now())
+            ->exists();
     }
 }

@@ -8,13 +8,13 @@ use Illuminate\Console\Command;
 
 class DiscoverLeadsCommand extends Command
 {
-    protected $signature = 'q4i:discover-leads {--tenant= : Optional workspace slug} {--limit=5 : Max leads per workspace}';
-    protected $description = 'Discover fresh Nigerian SME & event organizer leads and queue scored outreach pitches.';
+    protected $signature = 'q4i:discover-leads {--tenant= : Optional workspace slug} {--limit= : Optional override batch size (1-20)}';
+    protected $description = 'Discover fresh regional SME & event organizer leads and queue scored outreach pitches.';
 
     public function handle(LeadDiscoveryService $discovery): int
     {
         $slug = $this->option('tenant');
-        $limit = max(1, min(10, (int) $this->option('limit')));
+        $rawLimit = $this->option('limit');
 
         $tenants = $slug
             ? Tenant::where('slug', $slug)->get()
@@ -27,8 +27,12 @@ class DiscoverLeadsCommand extends Command
         }
 
         foreach ($tenants as $tenant) {
+            $limit = filled($rawLimit)
+                ? max(1, min(20, (int) $rawLimit))
+                : $tenant->effectiveDiscoveryBatchSize();
+
             $res = $discovery->discoverForTenant($tenant, null, null, $limit);
-            $this->info("[{$tenant->slug}] {$res['engine_label']} ({$res['query']}): created {$res['created']}, skipped {$res['skipped_duplicates']} duplicate(s).");
+            $this->info("[{$tenant->slug}] {$res['engine_label']} ({$res['query']}): created {$res['created']}, auto-dispatched {$res['auto_dispatched']}, skipped {$res['skipped_duplicates']} duplicate(s).");
         }
 
         return self::SUCCESS;
