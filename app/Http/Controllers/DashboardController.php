@@ -770,7 +770,9 @@ class DashboardController extends Controller
             status: $res['ok'] ? (($res['status'] ?? '') === 'scheduled' ? 'pending' : 'success') : 'failed'
         );
 
-        return back()->with('status', $summary);
+        return $res['ok']
+            ? back()->with('status', $summary)
+            : back()->withErrors(['sms' => $summary]);
     }
 
     public function testEmail(Request $request, Q4iSenderService $sender)
@@ -796,7 +798,9 @@ class DashboardController extends Controller
             status: $res['ok'] ? 'success' : 'failed'
         );
 
-        return back()->with('status', $summary);
+        return $res['ok']
+            ? back()->with('status', $summary)
+            : back()->withErrors(['email' => $summary]);
     }
 
     public function updateSettings(Request $request)
