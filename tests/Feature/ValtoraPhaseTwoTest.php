@@ -432,4 +432,135 @@ class ValtoraPhaseTwoTest extends TestCase
         $this->artisan('q4i:discover-leads --tenant=social-commerce')->assertExitCode(0);
         $this->assertEquals(15, Lead::where('tenant_id', $social->id)->where('source', 'sandbox_signal')->count());
     }
+
+    public function test_google_places_batch_uses_single_ai_scoring_call(): void
+    {
+        PlatformSetting::current()->update([
+            'google_places_api_key' => 'fake-places-batch',
+            'gemini_api_key' => 'fake-engine-batch',
+        ]);
+
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+
+        $places = [];
+        for ($i = 1; $i <= 10; $i++) {
+            $places[] = [
+                'id' => "ChIJ_BATCH_{$i}",
+                'displayName' => ['text' => "Batch Vendor {$i}"],
+                'formattedAddress' => "Victoria Island {$i}, Lagos",
+                'internationalPhoneNumber' => '+234803100' . str_pad((string) $i, 4, '0', STR_PAD_LEFT),
+            ];
+        }
+
+        $aiCalls = 0;
+
+        Http::fake([
+            'places.googleapis.com/*' => Http::response(['places' => $places], 200),
+            'generativelanguage.googleapis.com/*' => function ($request) use (&$aiCalls) {
+                $aiCalls++;
+                $inputArr = [];
+                $raw = (string) ($request['input'] ?? '');
+                if (preg_match('/\[[\s\S]*\]/', $raw, $m)) {
+                    $inputArr = json_decode($m[0], true) ?: [];
+                }
+
+                $scored = array_map(fn ($row) => [
+                    'lead_id' => $row['lead_id'],
+                    'grade' => 'A',
+                    'score' => 88,
+                    'reasoning' => 'Great fit for Q4I.',
+                    'draft_pitch' => "Hi {$row['business_name']}, launch free on Q4I Social Commerce today!",
+                    'wa_prefill_text' => "Hi Q4I! Preview for {$row['business_name']}.",
+                ], $inputArr);
+
+                return Http::response([
+                    'steps' => [[
+                        'type' => 'model_output',
+                        'content' => [['type' => 'text', 'text' => json_encode(['results' => $scored])]],
+                    ]],
+                ], 200);
+            },
+        ]);
+
+        $res = app(LeadDiscoveryService::class)->discoverForTenant($social, 'wig vendor', 'Lagos, Nigeria', 10);
+
+        $this->assertEquals('google_places', $res['engine']);
+        $this->assertEquals(10, $res['created']);
+        $this->assertEquals(1, $aiCalls, 'Expected 1 batched AI scoring call for 10 leads.');
+        $this->assertEquals(10, Lead::where('tenant_id', $social->id)->where('ai_grade', 'A')->where('source', 'google_places')->count());
+    }
+
+    public function test_live_web_search_with_inline_pitch_uses_single_call_only(): void
+    {
+        PlatformSetting::current()->update([
+            'google_places_api_key' => null,
+            'gemini_api_key' => 'fake-engine-inline',
+        ]);
+
+        $eventio = Tenant::where('slug', 'eventio')->firstOrFail();
+        $aiCalls = 0;
+
+        $json = json_encode([
+            [
+                'business_name' => 'Lagos Jazz Festival',
+                'contact_name' => 'Tunde Ade',
+                'phone' => '+2348025551199',
+                'email' => 'hello@lagosjazz.ng',
+                'social_handle' => '@lagosjazzfest',
+                'website_url' => 'https://lagosjazz.ng',
+                'city' => 'Lagos, Nigeria',
+                'signal_note' => 'Annual ticketed concert series.',
+                'grade' => 'A',
+                'score' => 94,
+                'reasoning' => 'High ticket volume and repeat audience.',
+                'draft_pitch' => 'Hi Tunde, sell QR tickets for Lagos Jazz Festival with zero fake alerts via Eventio.',
+                'wa_prefill_text' => 'Hi Eventio! Build a preview for Lagos Jazz Festival.',
+            ],
+        ]);
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => function () use (&$aiCalls, $json) {
+                $aiCalls++;
+
+                return Http::response([
+                    'steps' => [[
+                        'type' => 'model_output',
+                        'content' => [['type' => 'text', 'text' => $json]],
+                    ]],
+                ], 200);
+            },
+        ]);
+
+        $res = app(LeadDiscoveryService::class)->discoverForTenant($eventio, 'concert organizer', 'Lagos, Nigeria', 5);
+
+        $this->assertEquals('live_web_search', $res['engine']);
+        $this->assertEquals(1, $res['created']);
+        $this->assertEquals(1, $aiCalls, 'Expected exactly 1 single-shot AI call when inline pitch is returned.');
+        $this->assertDatabaseHas('leads', [
+            'tenant_id' => $eventio->id,
+            'business_name' => 'Lagos Jazz Festival',
+            'ai_grade' => 'A',
+            'ai_score' => 94,
+        ]);
+    }
+
+    public function test_live_search_timeout_does_not_create_fake_sandbox_leads(): void
+    {
+        PlatformSetting::current()->update([
+            'google_places_api_key' => null,
+            'gemini_api_key' => 'fake-engine-timeout',
+        ]);
+
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response('Gateway Timeout', 504),
+        ]);
+
+        $res = app(LeadDiscoveryService::class)->discoverForTenant($social, 'wig vendor', 'Lagos, Nigeria', 10);
+
+        $this->assertEquals(0, $res['created']);
+        $this->assertArrayHasKey('warning', $res);
+        $this->assertEquals(0, Lead::where('tenant_id', $social->id)->where('source', 'sandbox_signal')->count());
+    }
 }

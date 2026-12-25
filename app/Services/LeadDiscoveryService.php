@@ -38,10 +38,12 @@ class LeadDiscoveryService
 
         $engine = 'sandbox_signal';
         $candidates = [];
+        $liveSearchAttempted = false;
 
         // Engine 1: Google Places API (New) — best structured phone numbers & Place IDs
         $placesKey = $tenant->effectiveGooglePlacesKey();
         if (filled($placesKey)) {
+            $liveSearchAttempted = true;
             $places = $this->searchGooglePlaces($placesKey, $niche, $city, $limit);
             if (!empty($places)) {
                 $engine = 'google_places';
@@ -49,8 +51,9 @@ class LeadDiscoveryService
             }
         }
 
-        // Engine 2: Q4I Neural Engine Live Web Search (works immediately with existing engine key)
+        // Engine 2: Q4I Neural Engine Live Web Search (single-shot search + pitch)
         if (empty($candidates) && $tenant->isGeminiLive()) {
+            $liveSearchAttempted = true;
             $webLeads = $this->gemini->discoverLeadsWithWebSearch($tenant, $niche, $city, $limit);
             if (!empty($webLeads)) {
                 $engine = 'live_web_search';
@@ -66,11 +69,52 @@ class LeadDiscoveryService
                     'source' => 'live_web_search',
                     'signal_note' => $row['signal_note'] ?? null,
                     'source_url' => $row['source_url'] ?? null,
+                    'inline_score' => (!empty($row['draft_pitch']) && (!empty($row['grade']) || isset($row['score'])))
+                        ? [
+                            'grade' => in_array($row['grade'] ?? '', ['A', 'B', 'C'], true)
+                                ? $row['grade']
+                                : (((int) ($row['score'] ?? 75)) >= 80 ? 'A' : (((int) ($row['score'] ?? 75)) >= 60 ? 'B' : 'C')),
+                            'score' => max(1, min(100, (int) ($row['score'] ?? 80))),
+                            'reasoning' => (string) ($row['reasoning'] ?? ($row['signal_note'] ?? 'Live web search ICP match.')),
+                            'draft_pitch' => (string) $row['draft_pitch'],
+                            'wa_prefill_text' => (string) ($row['wa_prefill_text'] ?? "Hi {$tenant->name}! I'd love a live preview for " . ($row['business_name'] ?? 'my business') . '.'),
+                            'model' => $tenant->effectiveAiModelFast(),
+                            'sandbox_mode' => false,
+                        ]
+                        : null,
                 ], $webLeads);
             }
         }
 
-        // Engine 3: Deterministic sandbox fallback for offline local dev / automated tests
+        // Prevent silent fake-lead pollution in live production if search timed out or returned empty
+        if (empty($candidates) && $liveSearchAttempted) {
+            $warning = "Live search timed out or returned no matches for \"{$niche}\" in {$city}. Try a smaller batch (5–10) or add a free-tier Google Places API key in Global Settings for instant 20-lead hunts.";
+
+            Q4iSenderService::recordActivity(
+                tenant: $tenant,
+                category: 'discovery',
+                title: "Lead Hunt Timed Out / Empty: {$niche} in {$city}",
+                details: $warning,
+                channel: filled($placesKey) ? 'google_places' : 'live_web_search',
+                status: 'warning',
+                meta: ['niche' => $niche, 'region' => $city, 'limit' => $limit]
+            );
+
+            return [
+                'engine' => filled($placesKey) ? 'google_places' : 'live_web_search',
+                'engine_label' => filled($placesKey) ? 'Google Places' : 'Live Web Search',
+                'niche' => $niche,
+                'city' => $city,
+                'query' => "{$niche} · {$city}",
+                'created' => 0,
+                'auto_dispatched' => 0,
+                'skipped_duplicates' => 0,
+                'leads' => [],
+                'warning' => $warning,
+            ];
+        }
+
+        // Engine 3: Deterministic sandbox fallback ONLY when no live API keys exist
         if (empty($candidates)) {
             $engine = 'sandbox_signal';
             $candidates = $this->sandboxCandidates($tenant, $niche, $city, $limit);
@@ -79,11 +123,14 @@ class LeadDiscoveryService
         $createdLeads = [];
         $skippedDuplicates = 0;
         $autoDispatched = 0;
+        $inlineScored = [];
+        $needsScoring = [];
         $sentToday = ApprovalItem::where('tenant_id', $tenant->id)
             ->where('status', 'approved')
             ->whereDate('approved_at', today())
             ->count();
 
+        // Pass 1: deduplicate & insert discovered leads
         foreach ($candidates as $cand) {
             if (count($createdLeads) >= $limit) {
                 break;
@@ -123,7 +170,23 @@ class LeadDiscoveryService
                 ], fn ($v) => $v !== null && $v !== ''),
             ]);
 
-            $scored = $this->gemini->scoreAndDraftLead($tenant, $lead);
+            if (!empty($cand['inline_score']) && is_array($cand['inline_score'])) {
+                $inlineScored[$lead->id] = $cand['inline_score'];
+            } else {
+                $needsScoring[] = $lead;
+            }
+
+            $createdLeads[] = $lead;
+        }
+
+        // Single batched scoring call for all leads without inline scores (eliminates N+1 timeout!)
+        $batchScored = !empty($needsScoring)
+            ? $this->gemini->scoreAndDraftBatch($tenant, $needsScoring)
+            : [];
+
+        // Pass 2: apply scores, pick cold-safe channel, optionally auto-dispatch, queue Approvals
+        foreach ($createdLeads as $idx => $lead) {
+            $scored = $inlineScored[$lead->id] ?? $batchScored[$lead->id];
             $handoffUrl = $this->whatsapp->buildHandoffUrl($tenant, $scored['wa_prefill_text']);
 
             $lead->update([
@@ -199,7 +262,7 @@ class LeadDiscoveryService
                 }
             }
 
-            $createdLeads[] = $lead->fresh();
+            $createdLeads[$idx] = $lead->fresh();
         }
 
         $engineLabel = match ($engine) {

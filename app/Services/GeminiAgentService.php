@@ -68,6 +68,102 @@ class GeminiAgentService
     }
 
     /**
+     * Score & draft outreach pitches for multiple leads in ONE single AI API call
+     * (prevents sequential N+1 timeouts when hunting 5-20 leads).
+     *
+     * @param  array<int, Lead>  $leads
+     * @return array<int, array<string, mixed>>
+     */
+    public function scoreAndDraftBatch(Tenant $tenant, array $leads): array
+    {
+        $leads = array_values($leads);
+        if (empty($leads)) {
+            return [];
+        }
+
+        if (count($leads) === 1) {
+            return [$leads[0]->id => $this->scoreAndDraftLead($tenant, $leads[0])];
+        }
+
+        $brain = $tenant->product_brain ?? [];
+        $apiKey = $tenant->effectiveGeminiKey();
+        $model = $tenant->effectiveAiModelFast();
+
+        $results = [];
+
+        if ($apiKey) {
+            $systemInstruction = $this->buildScoringSystemInstruction($tenant, $brain);
+            $items = array_map(fn (Lead $l) => [
+                'lead_id' => $l->id,
+                'name' => $l->name,
+                'business_name' => $l->business_name ?: $l->name,
+                'city' => $l->city ?: 'Global',
+                'social_handle' => $l->social_handle ?: null,
+                'source' => $l->source,
+                'signal_note' => $l->metadata['signal_note'] ?? null,
+            ], $leads);
+
+            $prompt = "Evaluate ALL of the following prospects and return a scored pitch for every single lead_id.\n"
+                . json_encode($items, JSON_UNESCAPED_SLASHES);
+
+            $schema = [
+                'type' => 'object',
+                'properties' => [
+                    'results' => [
+                        'type' => 'array',
+                        'items' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'lead_id' => ['type' => 'integer'],
+                                'grade' => ['type' => 'string', 'enum' => ['A', 'B', 'C']],
+                                'score' => ['type' => 'integer'],
+                                'reasoning' => ['type' => 'string'],
+                                'draft_pitch' => ['type' => 'string'],
+                                'wa_prefill_text' => ['type' => 'string'],
+                            ],
+                            'required' => ['lead_id', 'grade', 'score', 'reasoning', 'draft_pitch', 'wa_prefill_text'],
+                        ],
+                    ],
+                ],
+                'required' => ['results'],
+            ];
+
+            $decoded = $this->callStructured($apiKey, $model, $systemInstruction, $prompt, $schema);
+            if (!empty($decoded['results']) && is_array($decoded['results'])) {
+                foreach ($decoded['results'] as $row) {
+                    $lid = (int) ($row['lead_id'] ?? 0);
+                    if ($lid <= 0 || empty($row['draft_pitch'])) {
+                        continue;
+                    }
+                    $score = max(1, min(100, (int) ($row['score'] ?? 75)));
+                    $grade = in_array($row['grade'] ?? '', ['A', 'B', 'C'], true)
+                        ? $row['grade']
+                        : ($score >= 80 ? 'A' : ($score >= 60 ? 'B' : 'C'));
+
+                    $results[$lid] = [
+                        'grade' => $grade,
+                        'score' => $score,
+                        'reasoning' => (string) ($row['reasoning'] ?? 'Evaluated against tenant ICP.'),
+                        'draft_pitch' => (string) $row['draft_pitch'],
+                        'wa_prefill_text' => (string) ($row['wa_prefill_text'] ?? "Hi {$tenant->name}! I'd love a live preview."),
+                        'model' => $model,
+                        'sandbox_mode' => false,
+                    ];
+                }
+            }
+        }
+
+        // Guarantee every lead has a valid result even if offline or omitted from batch output
+        foreach ($leads as $lead) {
+            if (!isset($results[$lead->id])) {
+                $results[$lead->id] = $this->sandboxScoreAndDraft($tenant, $lead, $brain);
+            }
+        }
+
+        return $results;
+    }
+
+    /**
      * Generate a fast, objection-aware WhatsApp/Web Sales Closer reply.
      */
     public function generateCloserReply(
@@ -131,6 +227,7 @@ class GeminiAgentService
 
     /**
      * Discover real prospects via Gemini Interactions API with Google Search grounding for any city/region/country.
+     * Requests inline ICP scoring & outreach pitch in the same single call to avoid N+1 timeouts.
      */
     public function discoverLeadsWithWebSearch(Tenant $tenant, string $niche, string $region, int $limit = 10): ?array
     {
@@ -139,12 +236,16 @@ class GeminiAgentService
             return null;
         }
 
-        $model = $tenant->effectiveAiModelReasoning();
+        $brain = $tenant->product_brain ?? [];
+        $model = $tenant->effectiveAiModelFast();
         $endpoint = config('valtora.gemini.endpoint', 'https://generativelanguage.googleapis.com/v1beta/interactions');
         $revision = config('valtora.gemini.api_revision', '2026-05-20');
-        $timeout = (int) config('valtora.gemini.timeout', 40);
+        $timeout = max(45, (int) config('valtora.gemini.timeout', 45));
 
-        $systemInstruction = "You are a B2B & SME lead researcher for {$tenant->name}. "
+        $systemInstruction = "You are a B2B & SME lead researcher and outbound strategist for {$tenant->name} ({$tenant->product_url}). "
+            . 'Positioning: ' . ($brain['positioning'] ?? '') . ' '
+            . 'Pricing: ' . ($brain['pricing'] ?? '') . ' '
+            . 'Offer Hook: ' . ($brain['offer_hook'] ?? '') . ' '
             . 'Use Google Search to find REAL, currently active businesses or event organizers in the requested city, region, or country. '
             . 'CRITICAL: Never invent or guess phone numbers, email addresses, or social handles. '
             . 'If a field is not publicly listed in search results, return null for that field. '
@@ -154,7 +255,10 @@ class GeminiAgentService
             . "Return ONLY a JSON array where each element has exact keys:\n"
             . "business_name (string), contact_name (string or null), phone (string or null), email (string or null), "
             . "social_handle (string like @handle or null), website_url (string or null), city (string), "
-            . "signal_note (short 1-sentence reason they fit {$tenant->name}), source_url (string or null).";
+            . "signal_note (short 1-sentence reason they fit {$tenant->name}), source_url (string or null), "
+            . "grade (\"A\", \"B\", or \"C\"), score (integer 1-100), reasoning (short ICP fit note), "
+            . "draft_pitch (concise outreach pitch under 50 words tailored to them), "
+            . "wa_prefill_text (short WhatsApp starter message mentioning their business).";
 
         try {
             $response = Http::timeout($timeout)

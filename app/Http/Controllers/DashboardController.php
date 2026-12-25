@@ -286,6 +286,7 @@ class DashboardController extends Controller
 
     public function runDiscoveryBatch(Request $request, LeadDiscoveryService $discovery)
     {
+        @set_time_limit(120);
         $tenant = $this->activeTenant($request);
         $data = $request->validate([
             'niche' => ['nullable', 'string', 'max:120'],
@@ -303,6 +304,11 @@ class DashboardController extends Controller
             customCity: $targetRegion,
             limit: $limit
         );
+
+        if (!empty($res['warning'])) {
+            return redirect()->route('app.leads')
+                ->withErrors(['discovery' => $res['warning']]);
+        }
 
         $dispatchBit = ($res['auto_dispatched'] ?? 0) > 0
             ? ", auto-dispatched {$res['auto_dispatched']}"
