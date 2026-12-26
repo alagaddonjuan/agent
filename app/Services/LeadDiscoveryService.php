@@ -199,7 +199,14 @@ class LeadDiscoveryService
             ]);
 
             $channel = $this->pickBestChannel($tenant, $lead);
-            $draftBody = $scored['draft_pitch'] . "\n\nWhatsApp Handoff: {$handoffUrl}";
+            $shortWa = $this->sender->shortWaUrl($tenant);
+
+            // Strictly 1-page GSM-7 SMS with short clickable URL; rich multi-paragraph copy for Email
+            $draftBody = match ($channel) {
+                'sms' => $this->sender->formatSinglePageSms($scored['draft_pitch'], $shortWa, 155),
+                'email' => $this->gemini->generateEmailOutreachBody($tenant, $lead),
+                default => $scored['draft_pitch'] . "\n\nWhatsApp: {$shortWa}",
+            };
 
             $approvalStatus = 'pending';
             $approvedAt = null;
@@ -211,7 +218,7 @@ class LeadDiscoveryService
                 && $sentToday < $tenant->daily_outbound_cap
             ) {
                 if ($channel === 'sms' && filled($lead->phone)) {
-                    $send = $this->sender->sendSms($tenant, $lead->phone, $draftBody, 'promotional');
+                    $send = $this->sender->sendSms($tenant, $lead->phone, $draftBody, 'promotional', null, $shortWa, true);
                     if (($send['status'] ?? '') === 'scheduled' && !empty($send['scheduled_for'])) {
                         $approvalStatus = 'scheduled';
                         $scheduledFor = $send['scheduled_for'];

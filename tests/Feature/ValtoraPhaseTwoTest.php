@@ -563,4 +563,86 @@ class ValtoraPhaseTwoTest extends TestCase
         $this->assertArrayHasKey('warning', $res);
         $this->assertEquals(0, Lead::where('tenant_id', $social->id)->where('source', 'sandbox_signal')->count());
     }
+
+    public function test_sms_formatter_enforces_single_gsm7_page_with_url_and_no_bloat(): void
+    {
+        $sender = app(\App\Services\Q4iSenderService::class);
+        $bloated = "Hi E. Gadgets phone store, love what you’re doing with E. Gadgets phone store! Instead of chasing 'DM for price' & risky pay-on-delivery orders, Q4I Social Commerce gives you a free WhatsApp checkout store (₦0/mo, 1.5% escrow only on completed sales, ₦50 payout) — zero monthly fees! WhatsApp Handoff: https://wa.me/2348126461784?text=Hi%20Q4I%21%20I%20want%20to%20preview%20a%20free%20Social%20Commerce%20store%20for%20E.%20Gadgets%20phone%20store.";
+
+        $out = $sender->formatSinglePageSms($bloated, 'https://wa.me/2348126461784', 155);
+
+        $this->assertLessThanOrEqual(155, strlen($out), "SMS exceeded 1 page: {$out}");
+        $this->assertSame(1, preg_match('/^[\x20-\x7E]+$/', $out), "SMS contains non-GSM7 Unicode: {$out}");
+        $this->assertStringContainsString('https://wa.me/2348126461784', $out);
+        $this->assertStringNotContainsString('?text=', $out);
+        $this->assertStringNotContainsString('₦', $out);
+        $this->assertStringNotContainsString('WhatsApp Handoff', $out);
+    }
+
+    public function test_send_sms_dispatches_single_page_ascii_with_url_to_africastalking(): void
+    {
+        \App\Models\PlatformSetting::current()->update([
+            'at_username' => 'q4gl-ml',
+            'at_api_key' => 'test-at-key',
+            'at_sender_promotional' => 'QFOURIPROMO',
+            'whatsapp_display_number' => '+2348126461784',
+        ]);
+
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+        $sentMessage = null;
+
+        Http::fake([
+            'api.africastalking.com/*' => function ($request) use (&$sentMessage) {
+                $sentMessage = (string) ($request['message'] ?? '');
+
+                return Http::response([
+                    'SMSMessageData' => [
+                        'Recipients' => [['status' => 'Success', 'messageId' => 'ATXid_1', 'cost' => 'NGN 4.0000']],
+                    ],
+                ], 200);
+            },
+        ]);
+
+        $dayWat = Carbon::create(2026, 12, 26, 11, 0, 0, 'Africa/Lagos')->utc();
+        $longMsg = "Hi Vendor! Q4I Social Commerce gives you ₦0/mo escrow vault — zero fake alerts, 1.5% fee, ₦50 payout, Shipbubble auto-dispatch! WhatsApp Handoff: https://wa.me/2348126461784?text=Hello%20world%20from%20Nigeria%20very%20long%20link%20text";
+        $res = app(\App\Services\Q4iSenderService::class)->sendSms($social, '+2348031234567', $longMsg, 'promotional', $dayWat);
+
+        $this->assertTrue($res['ok']);
+        $this->assertNotNull($sentMessage);
+        $this->assertLessThanOrEqual(155, strlen($sentMessage));
+        $this->assertSame(1, preg_match('/^[\x20-\x7E]+$/', $sentMessage));
+        $this->assertStringContainsString('https://wa.me/2348126461784', $sentMessage);
+    }
+
+    public function test_channel_copy_sms_is_one_page_email_is_detailed_and_no_duplicate_name(): void
+    {
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+        $lead = Lead::create([
+            'tenant_id' => $social->id,
+            'name' => 'E. Gadgets phone store',
+            'business_name' => 'E. Gadgets phone store',
+            'phone' => '+2349072589858',
+            'email' => 'sales@egadgets.ng',
+            'source' => 'google_places',
+            'stage' => 'discovered',
+        ]);
+
+        $gemini = app(\App\Services\GeminiAgentService::class);
+        $scored = $gemini->scoreAndDraftLead($social, $lead);
+        $this->assertLessThanOrEqual(1, substr_count(strtolower($scored['draft_pitch']), 'e. gadgets'));
+        $this->assertSame(1, preg_match('/^[\x20-\x7E]+$/', $scored['draft_pitch']));
+
+        $smsFollowup = $gemini->generateFollowupDraft($social, $lead, 1, 'sms');
+        $this->assertLessThanOrEqual(155, strlen($smsFollowup));
+        $this->assertSame(1, preg_match('/^[\x20-\x7E]+$/', $smsFollowup));
+        $this->assertStringContainsString('https://', $smsFollowup);
+
+        $emailFollowup = $gemini->generateFollowupDraft($social, $lead, 1, 'email');
+        $this->assertGreaterThan(220, strlen($emailFollowup));
+        $this->assertStringContainsString('https://pay.q4iltd.com/vendor/register', $emailFollowup);
+
+        $initialEmail = $gemini->generateEmailOutreachBody($social, $lead);
+        $this->assertGreaterThan(300, strlen($initialEmail));
+        $this->assertStringContainsString('1.5% escrow', $initialEmail);
+    }
 }

@@ -56,14 +56,105 @@ class Q4iSenderService
     }
 
     /**
+     * Convert text to pure GSM-7 ASCII so Africa's Talking bills 160 chars/page
+     * instead of forcing 70-char UCS-2 Unicode multi-page billing (e.g. from Naira symbol or em-dashes).
+     */
+    public function toGsm7(string $text): string
+    {
+        $map = [
+            '₦' => 'N',
+            '—' => '-',
+            '–' => '-',
+            '―' => '-',
+            '’' => "'",
+            '‘' => "'",
+            '“' => '"',
+            '”' => '"',
+            '•' => '-',
+            '·' => '-',
+            '…' => '...',
+            '→' => '->',
+            '✓' => '',
+            '✦' => '',
+            ' ' => ' ',
+        ];
+        $clean = strtr($text, $map);
+        $clean = preg_replace('/[\r\n\t]+/', ' ', $clean) ?? $clean;
+        // Strip remaining non-ASCII bytes (emojis/symbols that force UCS-2)
+        $clean = preg_replace('/[^\x20-\x7E]/', '', $clean) ?? $clean;
+        $clean = preg_replace('/\s{2,}/', ' ', $clean) ?? $clean;
+
+        return trim($clean);
+    }
+
+    /**
+     * Streamline any promotional/outreach SMS to strictly 1 GSM-7 SMS page (<= $maxChars, default 155)
+     * with a guaranteed short clickable URL preserved at the end.
+     */
+    public function formatSinglePageSms(string $message, ?string $fallbackUrl = null, int $maxChars = 155): string
+    {
+        // Strip verbose labels and bloated ?text=... prefill query strings on wa.me links
+        $raw = preg_replace('/\bWhatsApp\s+Handoff:\s*/i', '', $message) ?? $message;
+        $raw = preg_replace('#(https?://wa\.me/\d+)\?[^\s]+#i', '$1', $raw) ?? $raw;
+        $clean = $this->toGsm7($raw);
+
+        // Extract first URL (or use fallback short URL) so it is ALWAYS preserved
+        $url = '';
+        if (preg_match('#https?://[^\s]+#i', $clean, $m)) {
+            $url = rtrim($m[0], '.,;:)');
+            $clean = trim(str_replace($m[0], '', $clean));
+        } elseif (filled($fallbackUrl)) {
+            $fb = preg_replace('#(https?://wa\.me/\d+)\?[^\s]+#i', '$1', trim((string) $fallbackUrl)) ?? trim((string) $fallbackUrl);
+            $url = $this->toGsm7($fb);
+        }
+
+        // Remove duplicate spaces or trailing dangling punctuation
+        $clean = preg_replace('/\s{2,}/', ' ', $clean) ?? $clean;
+        $clean = rtrim($clean, " \t\n\r\0\x0B,;:-");
+
+        if ($url === '') {
+            if (strlen($clean) <= $maxChars) {
+                return $clean;
+            }
+            $cut = substr($clean, 0, $maxChars - 3);
+            $lastSpace = strrpos($cut, ' ');
+
+            return rtrim($lastSpace !== false ? substr($cut, 0, $lastSpace) : $cut, " ,;:-") . '...';
+        }
+
+        $budget = max(20, $maxChars - strlen($url) - 1);
+        if (strlen($clean) > $budget) {
+            $cut = substr($clean, 0, $budget);
+            $lastSpace = strrpos($cut, ' ');
+            $body = $lastSpace !== false && $lastSpace > 15 ? substr($cut, 0, $lastSpace) : $cut;
+            $clean = rtrim($body, " ,;:-.");
+        }
+
+        return trim($clean . ' ' . $url);
+    }
+
+    /**
+     * Build a clean short wa.me link (no ?text=... query bloat) for 1-page SMS messages.
+     */
+    public function shortWaUrl(Tenant $tenant): string
+    {
+        $digits = preg_replace('/\D+/', '', $tenant->effectiveWhatsAppDisplayNumber()) ?? '2348126461784';
+
+        return 'https://wa.me/' . $digits;
+    }
+
+    /**
      * Send SMS via Africa's Talking Direct REST API with dual Sender IDs and 8AM-8PM WAT promo guardrail.
+     * Enforces strictly 1 GSM-7 SMS page (<= 155 chars) with clickable URL when $singlePage is true.
      */
     public function sendSms(
         Tenant $tenant,
         string $toPhone,
         string $message,
         string $smsType = 'transactional',
-        ?Carbon $now = null
+        ?Carbon $now = null,
+        ?string $fallbackUrl = null,
+        bool $singlePage = true
     ): array {
         $to = $this->normalizePhone($toPhone);
         if ($to === '') {
@@ -78,6 +169,9 @@ class Q4iSenderService
         }
 
         $smsType = $smsType === 'promotional' ? 'promotional' : 'transactional';
+        $message = $singlePage
+            ? $this->formatSinglePageSms($message, $fallbackUrl ?: $this->shortWaUrl($tenant), 155)
+            : $this->toGsm7($message);
 
         // Enforce Africa's Talking / NCC 8:00 AM - 8:00 PM WAT promotional window
         if ($smsType === 'promotional' && !$this->isPromoWindowOpen($now)) {
@@ -122,6 +216,8 @@ class Q4iSenderService
                 'sender_id' => $senderId ?: '(default)',
                 'to' => $to,
                 'endpoint' => $endpoint,
+                'final_message' => $message,
+                'chars' => strlen($message),
             ];
         }
 
@@ -158,6 +254,8 @@ class Q4iSenderService
                     'cost' => $first['cost'] ?? null,
                     'message_id' => $first['messageId'] ?? null,
                     'provider_status' => $first['status'] ?? 'Success',
+                    'final_message' => $message,
+                    'chars' => strlen($message),
                 ];
             }
 
@@ -356,8 +454,8 @@ class Q4iSenderService
             $wa = $whatsapp->sendTextMessage($tenant, $founderPhone, $summary);
             $channelsSent[] = 'whatsapp:' . $wa['status'];
             if (!$wa['ok'] || $wa['simulated']) {
-                // Founder digests always use the 24/7 transactional Sender ID
-                $sms = $this->sendSms($tenant, $founderPhone, $summary, 'transactional');
+                // Founder digests always use the 24/7 transactional Sender ID (multi-line allowed)
+                $sms = $this->sendSms($tenant, $founderPhone, $summary, 'transactional', null, null, false);
                 $channelsSent[] = 'sms:' . $sms['status'];
             }
         }

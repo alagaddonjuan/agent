@@ -44,6 +44,10 @@
             <div class="flex items-center gap-2">
               <b style="font-size:14px">{{ $item->title }}</b>
               <span class="v-badge cyan">{{ $item->channel }}</span>
+              @if($item->channel === 'sms')
+                @php $smsLen = strlen($item->draft_content); @endphp
+                <span class="v-badge {{ $smsLen <= 155 ? 'live' : 'sandbox' }}" style="font-size:10px">{{ $smsLen }} / 155 chars · {{ $smsLen <= 160 ? '1 SMS page' : 'Will compress to 1' }}</span>
+              @endif
               <span class="v-badge {{ $item->status === 'approved' ? 'live' : ($item->status === 'rejected' ? 'danger' : ($item->status === 'scheduled' ? 'cyan' : 'sandbox')) }}">
                 {{ $item->status === 'scheduled' && $item->scheduled_for ? 'SCHEDULED · ' . $item->scheduled_for->timezone('Africa/Lagos')->format('M j, g:i A') . ' WAT' : strtoupper($item->status) }}
               </span>

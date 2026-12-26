@@ -257,7 +257,7 @@ class GeminiAgentService
             . "social_handle (string like @handle or null), website_url (string or null), city (string), "
             . "signal_note (short 1-sentence reason they fit {$tenant->name}), source_url (string or null), "
             . "grade (\"A\", \"B\", or \"C\"), score (integer 1-100), reasoning (short ICP fit note), "
-            . "draft_pitch (concise outreach pitch under 50 words tailored to them), "
+            . "draft_pitch (STRICTLY under 105 pure ASCII characters, NO Naira symbol use 'N', NO em-dash use '-', NO emojis, never repeat the business name twice, never say 'reply here'), "
             . "wa_prefill_text (short WhatsApp starter message mentioning their business).";
 
         try {
@@ -307,33 +307,44 @@ class GeminiAgentService
     }
 
     /**
-     * Draft a short, channel-native follow-up nudge for step 1 (+2h), step 2 (+24h), or step 3 (+72h).
+     * Draft a channel-native follow-up nudge for step 1 (+2h), step 2 (+24h), or step 3 (+72h).
+     * - SMS: strictly 1 GSM-7 SMS page (<= 155 pure ASCII chars) WITH clickable URL.
+     * - Email: longer, persuasive, straight-to-the-point (90-140 words, 2-3 tight paragraphs).
+     * - WhatsApp: conversational (< 65 words) with direct link.
      */
     public function generateFollowupDraft(Tenant $tenant, Lead $lead, int $stepNumber, string $channel): string
     {
         $brain = $tenant->product_brain ?? [];
         $apiKey = $tenant->effectiveGeminiKey();
         $model = $tenant->effectiveAiModelFast();
+        $greeting = $this->formatGreetingName($lead);
         $biz = $lead->business_name ?: $lead->name;
-        $firstName = explode(' ', trim($lead->name))[0] ?: 'there';
-        $url = $brain['onboarding_url'] ?? $tenant->product_url;
+        $onboardingUrl = $brain['onboarding_url'] ?? $tenant->product_url;
+        $sender = app(Q4iSenderService::class);
+        $shortWa = $sender->shortWaUrl($tenant);
+        $smsUrl = $stepNumber === 2 ? $onboardingUrl : $shortWa;
 
         $stepGoal = match ($stepNumber) {
-            1 => 'Step 1 (+2h): Gentle, helpful check-in offering to build a quick live preview with zero commitment.',
-            2 => 'Step 2 (+24h): Risk-reversal & social proof (Escrow Vault / 4-digit PIN for Social Commerce, or RexPay QR tickets / zero fake alerts for Eventio).',
-            default => 'Step 3 (+72h): Polite final bump leaving the door open — zero pressure, easy reply option.',
+            1 => 'Step 1 (+2h): Helpful check-in offering a fast live preview with zero commitment.',
+            2 => 'Step 2 (+24h): Clear risk-reversal (Escrow Vault + 4-digit PIN for Social Commerce, or RexPay QR tickets + zero fake alerts for Eventio).',
+            default => 'Step 3 (+72h): Polite final door-open bump with zero pressure.',
         };
 
         if ($apiKey) {
-            $systemInstruction = "You are Q4I Closer writing a concise Nigerian-aware {$channel} follow-up for {$tenant->name}.\n"
-                . 'URL: ' . $url . "\n"
+            $channelRule = match ($channel) {
+                'sms' => "STRICT SMS RULE: Return under 115 pure ASCII characters (NO Naira symbol use 'N', NO em-dashes use '-', NO emojis), end with a short CTA like 'Start:' or 'Chat:', and do NOT include a URL (the sender appends {$smsUrl} automatically). Never ask them to 'reply here' with photos.",
+                'email' => "EMAIL RULE: Write 90-140 words in 2-3 short, crisp paragraphs, straight to the point. State the problem (fake transfer alerts / COD losses / manual DMs), exact pricing, 3-step how-it-works, and include {$onboardingUrl}. Zero corporate fluff.",
+                default => "WHATSAPP RULE: Under 60 words, friendly and direct, include {$onboardingUrl}.",
+            };
+
+            $systemInstruction = "You are Q4I Closer writing a Nigerian-aware {$channel} follow-up for {$tenant->name}.\n"
+                . 'URL: ' . $onboardingUrl . "\n"
                 . 'Pricing: ' . ($brain['pricing'] ?? '') . "\n"
                 . 'Offer Hook: ' . ($brain['offer_hook'] ?? '') . "\n"
-                . "Rules: Under 48 words for SMS/WhatsApp (under 90 words for email). No corporate fluff, no fake urgency, include a natural reply CTA. Return JSON.";
+                . $channelRule . ' Never repeat the business name twice. Return JSON.';
 
-            $prompt = "Prospect: {$lead->name} ({$biz}) in " . ($lead->city ?: 'Nigeria') . "\n"
-                . "Current stage: {$lead->stage}\n"
-                . "Follow-up goal: {$stepGoal}";
+            $prompt = "Greeting: Hi {$greeting}\nBusiness: {$biz}\nLocation: " . ($lead->city ?: 'Nigeria') . "\n"
+                . "Stage: {$lead->stage}\nFollow-up goal: {$stepGoal}";
 
             $schema = [
                 'type' => 'object',
@@ -345,23 +356,115 @@ class GeminiAgentService
 
             $res = $this->callStructured($apiKey, $model, $systemInstruction, $prompt, $schema);
             if (!empty($res['message'])) {
-                return trim((string) $res['message']);
+                $draft = trim((string) $res['message']);
+
+                return $channel === 'sms'
+                    ? $sender->formatSinglePageSms($draft, $smsUrl, 155)
+                    : $draft;
             }
         }
 
+        if ($channel === 'sms') {
+            $smsBody = $tenant->slug === 'eventio'
+                ? match ($stepNumber) {
+                    1 => "Hi {$greeting}, get a free Eventio QR ticket preview in 2 mins (no fake alerts). Chat:",
+                    2 => "Hi {$greeting}, Eventio: 0% free events, 5% paid via RexPay instant payouts. Launch:",
+                    default => "Hi {$greeting}, anytime you sell tickets, Eventio keeps gates fast & verified. STOP opt-out:",
+                }
+                : match ($stepNumber) {
+                    1 => "Hi {$greeting}, get a free Q4I Escrow store (N0/mo, no fake alerts). Start on WhatsApp:",
+                    2 => "Hi {$greeting}, stop DM-for-price & POD loss. 1.5% escrow, N50 payout. Launch free:",
+                    default => "Hi {$greeting}, open a free Escrow checkout link anytime. STOP opt-out. Chat:",
+                };
+
+            return $sender->formatSinglePageSms($smsBody, $smsUrl, 155);
+        }
+
+        if ($channel === 'email') {
+            if ($tenant->slug === 'eventio') {
+                return match ($stepNumber) {
+                    1 => "Hi {$greeting},\n\nQuick follow-up on using Eventio for your upcoming events. Instead of chasing bank transfer screenshots and Excel guest lists at the door, every attendee receives a unique signed QR pass only after RexPay confirms cleared funds.\n\nHow it works in 3 simple steps:\n1. Publish your event & ticket tiers in under 2 minutes (₦0 for free events, 5% only when paid tickets sell).\n2. Buyers pay easily via Bank Transfer, Card, or USSD.\n3. Scan QR passes at the gate and withdraw earnings straight to your Nigerian bank account.\n\nLaunch your preview page here: {$onboardingUrl}",
+                    2 => "Hi {$greeting},\n\nFake transfer alerts and gate congestion cost Nigerian event organizers real ticket revenue every weekend. Eventio removes that risk completely — zero tickets are issued until RexPay settles the payment.\n\nYou can list free events at ₦0, pass the 5% fee on paid tickets to buyers, and track live check-ins from your phone.\n\nReady to test it on your next date? Create your event page here: {$onboardingUrl}",
+                    default => "Hi {$greeting},\n\nLast quick note from us so we don't crowd your inbox. Whenever you're planning your next show, workshop, or party, Eventio is ready whenever you want instant QR tickets and verified RexPay payouts.\n\nBookmark your free organizer link here: {$onboardingUrl}\n\nJust reply if you'd like us to spin up a sample page from your flyer.",
+                };
+            }
+
+            return match ($stepNumber) {
+                1 => "Hi {$greeting},\n\nFollowing up on how Q4I Social Commerce helps brands like {$biz} turn WhatsApp and Instagram DMs into instant, Escrow-protected orders — with zero monthly subscription.\n\nHow it works:\n1. Buyers pay upfront into the locked Q4I Escrow Vault (zero fake transfer screenshots).\n2. Shipbubble dispatches automatically so you stop paying riders for rejected pay-on-delivery orders.\n3. Funds release straight to your bank 24 hours after the buyer confirms their 4-digit delivery PIN.\n\nPricing: ₦0/month · 1.5% escrow fee on completed sales only · ₦50 flat payout.\n\nOpen your free storefront here: {$onboardingUrl}",
+                2 => "Hi {$greeting},\n\nMost vendors we speak with lose real sales every week to \"DM for price\" drop-off, fake alerts, and buyers rejecting orders on delivery. Q4I Social Commerce fixes all three with a single WhatsApp checkout link backed by CBN-regulated settlement partners.\n\nThere is no monthly fee — you only pay 1.5% on completed sales and ₦50 flat payout. Launch your free link in 60 seconds: {$onboardingUrl}",
+                default => "Hi {$greeting},\n\nLast quick bump so we don't clutter your inbox. Whenever you're ready to protect {$biz} orders from fake alerts and automate dispatch, your free Q4I Escrow storefront is waiting here: {$onboardingUrl}\n\nReply anytime if you'd like us to build a quick sample store for you.",
+            };
+        }
+
+        // WhatsApp follow-up (conversational, inside open window)
         if ($tenant->slug === 'eventio') {
             return match ($stepNumber) {
-                1 => "Quick check-in {$firstName} — if you drop the flyer for {$biz} here, I can prepare a sample Eventio QR ticket page in 2 mins so you can see how buyers check out.",
-                2 => "Most Lagos organizers switch to Eventio to end fake transfer alerts at the gate. Every QR ticket is only issued after RexPay confirms cleared funds. Want to test a live link for {$biz}? {$url}",
-                default => "No rush at all, {$firstName}. Whenever {$biz} announces your next date, just reply here and we'll set up QR ticketing & payouts cleanly. Reply STOP anytime to opt out.",
+                1 => "Quick check-in {$greeting}! Drop your event flyer here and I'll set up a sample Eventio QR ticket page in 2 mins so you can see buyer checkout live.",
+                2 => "No fake transfer alerts at your gate — Eventio issues QR tickets only after RexPay confirms cleared funds (₦0 free events, 5% paid). Ready to test? {$onboardingUrl}",
+                default => "No rush at all, {$greeting}! Whenever your next date is announced, reply here for instant QR tickets & payouts.",
             };
         }
 
         return match ($stepNumber) {
-            1 => "Quick follow-up {$firstName} — happy to build a free sample Q4I storefront for {$biz} from just 2 product photos + prices so you can test the Escrow checkout link yourself.",
-            2 => "Tired of 'DM for price' and rejected pay-on-delivery orders? With Q4I Social Commerce, buyers pay upfront into Escrow Vault (₦0/mo, 1.5% escrow fee, ₦50 payout) and funds unlock 24h after their 4-digit delivery PIN. Ready? {$url}",
-            default => "Last quick bump, {$firstName} — if you ever want to protect {$biz} sales from fake alerts and automate Shipbubble dispatch, just reply YES here. Reply STOP anytime to opt out.",
+            1 => "Quick follow-up {$greeting}! Drop 2 product photos + prices here and I'll build a free Q4I Escrow sample storefront for you to test.",
+            2 => "Stop chasing 'DM for price' & rejected POD orders — buyers pay upfront into Escrow Vault (₦0/mo, 1.5% fee, ₦50 payout) and funds unlock 24h after their 4-digit PIN. Start free: {$onboardingUrl}",
+            default => "Last quick bump, {$greeting}! Reply YES anytime you want to protect orders from fake alerts & automate Shipbubble dispatch.",
         };
+    }
+
+    /**
+     * Generate a crisp, straight-to-the-point multi-paragraph email body for initial cold outreach.
+     */
+    public function generateEmailOutreachBody(Tenant $tenant, Lead $lead): string
+    {
+        $brain = $tenant->product_brain ?? [];
+        $greeting = $this->formatGreetingName($lead);
+        $biz = $lead->business_name ?: $lead->name;
+        $url = $brain['onboarding_url'] ?? $tenant->product_url;
+
+        if ($tenant->slug === 'eventio') {
+            return "Hi {$greeting},\n\n"
+                . "Manual bank transfers and screenshot checks slow down event gates and leave organizers exposed to fake alerts. Eventio replaces that with instant QR ticketing and verified RexPay payouts.\n\n"
+                . "Why organizers switch:\n"
+                . "• Zero fake screenshots: QR passes are issued only after cleared payment.\n"
+                . "• Fast buyer checkout: Bank Transfer, Card, and USSD in seconds.\n"
+                . "• Simple pricing: ₦0 for free events, 5% only on paid tickets (can be passed to buyers).\n\n"
+                . "Launch your live event page in under 2 minutes here: {$url}\n\n"
+                . "Or reply / tap WhatsApp below with your event flyer and we'll build a free preview for you.";
+        }
+
+        return "Hi {$greeting},\n\n"
+            . "Replying \"DM for price\" all day, checking fake transfer alerts, and paying riders for rejected pay-on-delivery orders eats directly into your margins. Q4I Social Commerce turns your social traffic into Escrow-protected sales automatically.\n\n"
+            . "What you get free:\n"
+            . "• Locked Q4I Escrow Vault: Buyers pay upfront before dispatch (zero fake alerts).\n"
+            . "• Shipbubble Auto-Dispatch: Riders move only on funded orders.\n"
+            . "• Transparent pricing: ₦0 monthly fee · 1.5% escrow on completed sales only · ₦50 flat payout to any Nigerian bank (24h auto-release after 4-digit delivery PIN).\n\n"
+            . "Create your free checkout storefront in 60 seconds: {$url}\n\n"
+            . "Or tap WhatsApp below with 2 product photos + prices and we'll set up a live sample store for {$biz}.";
+    }
+
+    /**
+     * Format a natural greeting name without duplicating business_name (e.g. "E. Gadgets team" instead of repeating twice).
+     */
+    protected function formatGreetingName(Lead $lead): string
+    {
+        $name = trim((string) $lead->name);
+        $biz = trim((string) $lead->business_name);
+
+        if ($name === '' && $biz !== '') {
+            return mb_substr($biz, 0, 26) . ' team';
+        }
+
+        if ($biz !== '' && strcasecmp($name, $biz) === 0) {
+            $short = trim((string) preg_replace('/\b(phone|store|shop|nigeria|ltd|limited|llc|services|global|official)\b/i', '', $biz));
+            $short = trim(preg_replace('/\s{2,}/', ' ', $short) ?? $short);
+
+            return mb_substr($short !== '' ? $short : $biz, 0, 22) . ' team';
+        }
+
+        $first = explode(' ', $name)[0] ?? '';
+
+        return mb_substr($first !== '' ? $first : 'there', 0, 22);
     }
 
     /**
@@ -472,7 +575,7 @@ class GeminiAgentService
             . 'ICP: ' . ($brain['icp'] ?? '') . "\n"
             . 'Tone: ' . ($brain['tone'] ?? 'Warm, direct, Nigerian-aware, zero corporate fluff.') . "\n"
             . 'Grade leads A (strong immediate fit), B (moderate fit), or C (weak/unclear fit). '
-            . 'Draft a concise outreach pitch (under 55 words) designed to earn a tap into WhatsApp, plus a short wa_prefill_text message.';
+            . 'Draft a crisp SMS-ready outreach pitch STRICTLY under 105 pure ASCII characters (use N instead of Naira symbol, - instead of em-dash, zero emojis, never repeat the business name twice, never say reply here), plus a short wa_prefill_text message.';
     }
 
     protected function buildCloserSystemInstruction(Tenant $tenant, array $brain, Lead $lead): string
@@ -509,13 +612,14 @@ class GeminiAgentService
         $grade = $score >= 82 ? 'A' : ($score >= 65 ? 'B' : 'C');
 
         $biz = $lead->business_name ?: $lead->name;
+        $greeting = $this->formatGreetingName($lead);
         $hook = $brain['offer_hook'] ?? 'We can set up your live page in under 2 minutes.';
 
         if ($tenant->slug === 'eventio') {
-            $pitch = "Hi {$lead->name}, saw {$biz} coming up in " . ($lead->city ?: 'your city') . "! Stop juggling fake bank transfer screenshots at the gate — Eventio gives you QR tickets + instant RexPay payouts with zero spreadsheet stress. Tap below and send your flyer, I'll spin up a preview page in 2 mins.";
+            $pitch = "Hi {$greeting}! Sell QR tickets on Eventio (0% free, 5% paid, zero fake alerts). Launch:";
             $prefill = "Hi Eventio! Please create a quick ticket preview for {$biz}.";
         } else {
-            $pitch = "Hi {$lead->name}, love what you're doing with {$biz}! Instead of chasing 'DM for price' & risky pay-on-delivery orders, Q4I Social Commerce gives you a free WhatsApp checkout store (₦0/mo, 1.5% escrow only on completed sales, ₦50 payout). Tap below to see a live sample store built from 2 photos.";
+            $pitch = "Hi {$greeting}! Sell safely with Q4I Escrow (N0/mo, 1.5% fee, no fake alerts). Free store:";
             $prefill = "Hi Q4I! I want to preview a free Social Commerce store for {$biz}.";
         }
 

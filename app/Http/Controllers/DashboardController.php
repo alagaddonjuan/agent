@@ -492,7 +492,9 @@ class DashboardController extends Controller
             $approval->lead->update(['last_contacted_at' => now(), 'stage' => $approval->lead->stage === 'paid' ? 'paid' : 'conversing']);
         } elseif ($approval->lead && $approval->channel === 'sms' && $approval->lead->phone) {
             $smsType = in_array($approval->type, ['outbound_pitch', 'cross_sell'], true) ? 'promotional' : 'transactional';
-            $send = $sender->sendSms($tenant, $approval->lead->phone, $approval->draft_content, $smsType);
+            $smsBody = $sender->formatSinglePageSms($approval->draft_content, $sender->shortWaUrl($tenant), 155);
+            $approval->draft_content = $smsBody;
+            $send = $sender->sendSms($tenant, $approval->lead->phone, $smsBody, $smsType, null, $sender->shortWaUrl($tenant), true);
 
             if (($send['status'] ?? '') === 'scheduled') {
                 $approval->update([
@@ -522,10 +524,13 @@ class DashboardController extends Controller
                 : ($send['ok'] ? "Sent via Africa's Talking ({$smsType} Sender ID)" : 'SMS send failed — check logs');
             $approval->lead->update(['last_contacted_at' => now(), 'stage' => $approval->lead->stage === 'paid' ? 'paid' : 'conversing']);
         } elseif ($approval->lead && $approval->channel === 'email' && $approval->lead->email) {
+            $emailBody = strlen(trim($approval->draft_content)) < 180 && $approval->type === 'outbound_pitch'
+                ? app(GeminiAgentService::class)->generateEmailOutreachBody($tenant, $approval->lead)
+                : $approval->draft_content;
             $send = $sender->sendEmail(
                 toEmail: $approval->lead->email,
                 subject: $approval->title,
-                body: $approval->draft_content,
+                body: $emailBody,
                 tenant: $tenant,
                 waUrl: $approval->lead->wa_handoff_url,
                 eyebrow: ucwords(str_replace('_', ' ', $approval->type)),
