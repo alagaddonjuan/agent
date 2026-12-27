@@ -27,9 +27,11 @@ class LeadDiscoveryService
         Tenant $tenant,
         ?string $customNiche = null,
         ?string $customCity = null,
-        int $limit = 10
+        int $limit = 10,
+        string $sourceMode = 'auto'
     ): array {
         $limit = max(1, min(20, $limit));
+        $sourceMode = $sourceMode === 'social' ? 'social' : 'auto';
         $queries = $tenant->effectiveDiscoveryQueries();
         $cities = $tenant->effectiveDiscoveryCities();
 
@@ -41,9 +43,53 @@ class LeadDiscoveryService
         $candidates = [];
         $liveSearchAttempted = false;
 
+        // Dedicated Instagram, TikTok & Facebook Sellers mode (Google Search grounding + bio links)
+        if ($sourceMode === 'social') {
+            if ($tenant->isGeminiLive()) {
+                $liveSearchAttempted = true;
+                $socialLeads = $this->gemini->discoverSocialSellersWithWebSearch($tenant, $niche, $city, $limit);
+                if (!empty($socialLeads)) {
+                    $engine = 'social_search';
+                    $candidates = array_map(fn (array $row) => [
+                        'place_id' => null,
+                        'business_name' => trim((string) ($row['business_name'] ?? '')),
+                        'contact_name' => trim((string) ($row['contact_name'] ?? '')) ?: null,
+                        'phone' => filled($row['phone'] ?? null) ? $this->sender->normalizePhone((string) $row['phone']) : null,
+                        'email' => filled($row['email'] ?? null) ? trim((string) $row['email']) : null,
+                        'social_handle' => filled($row['social_handle'] ?? null) ? ('@' . ltrim(trim((string) $row['social_handle']), '@')) : null,
+                        'social_platform' => trim((string) ($row['social_platform'] ?? 'Instagram')),
+                        'website_url' => filled($row['website_url'] ?? null) ? trim((string) $row['website_url']) : null,
+                        'city' => trim((string) ($row['city'] ?? $city)) ?: $city,
+                        'source' => 'social_search',
+                        'bio_summary' => filled($row['bio_summary'] ?? null) ? trim((string) $row['bio_summary']) : null,
+                        'dm_for_price' => isset($row['dm_for_price']) ? (bool) $row['dm_for_price'] : null,
+                        'sample_products' => is_array($row['sample_products'] ?? null) ? $row['sample_products'] : [],
+                        'signal_note' => $row['signal_note'] ?? null,
+                        'source_url' => $row['website_url'] ?? null,
+                        'inline_score' => (!empty($row['draft_pitch']) && (!empty($row['grade']) || isset($row['score'])))
+                            ? [
+                                'grade' => in_array($row['grade'] ?? '', ['A', 'B', 'C'], true)
+                                    ? $row['grade']
+                                    : (((int) ($row['score'] ?? 75)) >= 80 ? 'A' : (((int) ($row['score'] ?? 75)) >= 60 ? 'B' : 'C')),
+                                'score' => max(1, min(100, (int) ($row['score'] ?? 80))),
+                                'reasoning' => (string) ($row['reasoning'] ?? ($row['signal_note'] ?? 'Social seller ICP match.')),
+                                'draft_pitch' => (string) $row['draft_pitch'],
+                                'wa_prefill_text' => (string) ($row['wa_prefill_text'] ?? "Hi {$tenant->name}! Saw your message about my social shop."),
+                                'model' => $tenant->effectiveAiModelFast(),
+                                'sandbox_mode' => false,
+                            ]
+                            : null,
+                    ], $socialLeads);
+                }
+            } else {
+                $engine = 'social_search';
+                $candidates = $this->sandboxSocialCandidates($tenant, $niche, $city, $limit);
+            }
+        }
+
         // Engine 1: Google Places API (New) — best structured phone numbers & Place IDs
         $placesKey = $tenant->effectiveGooglePlacesKey();
-        if (filled($placesKey)) {
+        if ($sourceMode === 'auto' && filled($placesKey)) {
             $liveSearchAttempted = true;
             $places = $this->searchGooglePlaces($placesKey, $niche, $city, $limit);
             if (!empty($places)) {
@@ -53,7 +99,7 @@ class LeadDiscoveryService
         }
 
         // Engine 2: Q4I Neural Engine Live Web Search (single-shot search + pitch)
-        if (empty($candidates) && $tenant->isGeminiLive()) {
+        if ($sourceMode === 'auto' && empty($candidates) && $tenant->isGeminiLive()) {
             $liveSearchAttempted = true;
             $webLeads = $this->gemini->discoverLeadsWithWebSearch($tenant, $niche, $city, $limit);
             if (!empty($webLeads)) {
@@ -164,6 +210,10 @@ class LeadDiscoveryService
                     'niche' => $niche,
                     'region' => $city,
                     'engine' => $engine,
+                    'social_platform' => $cand['social_platform'] ?? null,
+                    'bio_summary' => $cand['bio_summary'] ?? null,
+                    'dm_for_price' => $cand['dm_for_price'] ?? null,
+                    'sample_products' => !empty($cand['sample_products']) ? $cand['sample_products'] : null,
                     'signal_note' => $cand['signal_note'] ?? null,
                     'source_url' => $cand['source_url'] ?? null,
                     'rating' => $cand['rating'] ?? null,
@@ -301,6 +351,7 @@ class LeadDiscoveryService
         $engineLabel = match ($engine) {
             'google_places' => 'Google Places',
             'live_web_search' => 'Live Web Search',
+            'social_search' => 'Instagram & TikTok',
             default => 'Sandbox',
         };
 
@@ -481,6 +532,50 @@ class LeadDiscoveryService
                 'city' => $region,
                 'source' => 'sandbox_signal',
                 'signal_note' => "Active {$niche} signal in {$region}",
+            ];
+        }
+
+        return $out;
+    }
+
+    protected function sandboxSocialCandidates(Tenant $tenant, string $niche, string $region, int $count): array
+    {
+        $pool = $tenant->slug === 'eventio'
+            ? [
+                ['Lagos Rave House', 'Kola', 'Instagram', true, []],
+                ['Vibe Plug Events', 'Zara', 'TikTok', false, [['title' => 'Early Bird Pass', 'price' => 'NGN 10,000']]],
+                ['Abuja Groove Plug', 'Sadiq', 'Instagram', true, []],
+                ['Campus Fest NG', 'Tobi', 'TikTok', false, [['title' => 'Regular Ticket', 'price' => 'NGN 5,000']]],
+            ]
+            : [
+                ['Luxe Hair Plug', 'Amaka', 'Instagram', false, [['title' => 'Bone Straight 24"', 'price' => 'NGN 95,000'], ['title' => 'HD Frontal Closure', 'price' => 'NGN 45,000']]],
+                ['Gidi Sneaker Drop', 'Seyi', 'TikTok', true, []],
+                ['Glow Skin NG', 'Zainab', 'Instagram', false, [['title' => 'Vitamin C Serum', 'price' => 'NGN 18,500']]],
+                ['Abuja Thrift Hub', 'Hauwa', 'TikTok', true, []],
+            ];
+
+        $out = [];
+        for ($i = 0; $i < $count; $i++) {
+            [$biz, $contact, $platform, $dmOnly, $products] = $pool[$i % count($pool)];
+            $suffix = $i >= count($pool) ? ' #' . ($i + 1) : '';
+            $slug = strtolower(preg_replace('/[^a-z0-9]/i', '', $biz));
+            $out[] = [
+                'place_id' => null,
+                'business_name' => $biz . $suffix,
+                'contact_name' => $contact,
+                'phone' => '+234808800' . str_pad((string) ($i + 1), 4, '0', STR_PAD_LEFT),
+                'email' => null,
+                'social_handle' => '@' . $slug . ($i + 1),
+                'social_platform' => $platform,
+                'website_url' => null,
+                'city' => $region,
+                'source' => 'social_search',
+                'bio_summary' => $dmOnly
+                    ? "Active {$niche} seller on {$platform} in {$region}. Bio says DM / WhatsApp for price."
+                    : "Active {$niche} storefront on {$platform} in {$region} with public product prices.",
+                'dm_for_price' => $dmOnly,
+                'sample_products' => $products,
+                'signal_note' => "{$platform} {$niche} seller in {$region}",
             ];
         }
 

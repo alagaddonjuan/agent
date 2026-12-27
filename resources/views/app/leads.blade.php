@@ -152,7 +152,13 @@
                   <div class="text-mute" style="font-size:11.5px">{{ Str::limit($asset->findings['summary'] ?? '', 80) }}</div>
                 </td>
                 <td><span class="v-badge {{ $asset->isAudit() ? 'sandbox' : 'cyan' }}">{{ $asset->isAudit() ? 'Track B · Audit' : 'Track A · Preview' }}</span></td>
-                <td style="font-size:12.5px">{{ $asset->source_platform ?: 'Web' }} @if($asset->audit_score)<span class="mono">· {{ $asset->audit_score }}/100</span>@endif</td>
+                <td style="font-size:12.5px">
+                  {{ $asset->source_platform ?: 'Web' }}
+                  @if(!empty($asset->findings['social_handle']))
+                    <span class="text-cyan">{{ $asset->findings['social_handle'] }}</span>
+                  @endif
+                  @if($asset->audit_score)<span class="mono">· {{ $asset->audit_score }}/100</span>@endif
+                </td>
                 <td style="font-family:var(--v-mono)">{{ $asset->views_count }}</td>
                 <td style="font-family:var(--v-mono);color:var(--v-success)">{{ $asset->cta_clicks_count }}</td>
                 <td><a class="v-btn ghost xs" href="{{ $asset->publicUrl() }}" target="_blank" rel="noopener">Open ↗</a></td>
@@ -257,7 +263,14 @@
             @endforeach
           </datalist>
         </div>
-        <div class="v-field" style="width:98px;margin-bottom:0">
+        <div class="v-field" style="width:170px;margin-bottom:0">
+          <label class="v-label">Source</label>
+          <select class="v-select" name="source_mode">
+            <option value="auto">Auto (Maps + Web)</option>
+            <option value="social">Instagram &amp; TikTok</option>
+          </select>
+        </div>
+        <div class="v-field" style="width:92px;margin-bottom:0">
           <label class="v-label">Batch</label>
           <select class="v-select" name="limit">
             @foreach([5, 10, 15, 20] as $sz)

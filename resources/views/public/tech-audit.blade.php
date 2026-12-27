@@ -55,10 +55,19 @@
     <section class="hero">
       <div style="flex:1;min-width:260px">
         <span class="pill {{ count($gaps) >= 3 ? 'high' : 'medium' }}">{{ count($gaps) }} Conversion Gaps Flagged</span>
-        <h1>Quick Audit for <em>{{ $domain }}</em></h1>
+        <h1>{{ !empty($findings['is_social']) ? 'Social Selling Audit for' : 'Quick Audit for' }} <em>{{ !empty($findings['social_handle']) ? $findings['social_handle'] : $domain }}</em></h1>
         <p class="lead-copy">
-          We scanned {{ $domain }} and flagged technical and checkout gaps likely costing you sales. Below is each finding plus the 60-second {{ $tenant->name }} fix (zero upfront cost).
+          @if(!empty($findings['is_social']))
+            We reviewed {{ $biz }} on {{ $platform }} and flagged key bio, checkout, and trust gaps likely costing you sales. Below is each finding plus the 60-second {{ $tenant->name }} fix (zero upfront cost).
+          @else
+            We scanned {{ $domain }} and flagged technical and checkout gaps likely costing you sales. Below is each finding plus the 60-second {{ $tenant->name }} fix (zero upfront cost).
+          @endif
         </p>
+        @if(!empty($findings['bio_summary']))
+          <div style="margin:-6px 0 16px;padding:10px 14px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid var(--line);font-size:13px;color:#D1D5DB">
+            <strong style="color:var(--cyan)">Public Profile Signal:</strong> {{ $findings['bio_summary'] }}
+          </div>
+        @endif
         <div class="cta-row">
           <a class="btn btn-primary" href="{{ route('public.asset.click', ['token' => $asset->token, 'action' => 'claim']) }}">Fix These Gaps Free With {{ $tenant->name }} →</a>
           <a class="btn btn-wa" href="{{ route('public.asset.click', ['token' => $asset->token, 'action' => 'whatsapp']) }}">Review Audit on WhatsApp</a>

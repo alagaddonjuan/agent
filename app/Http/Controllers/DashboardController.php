@@ -339,16 +339,19 @@ class DashboardController extends Controller
             'region' => ['nullable', 'string', 'max:120'],
             'city' => ['nullable', 'string', 'max:120'],
             'limit' => ['nullable', 'integer', 'min:1', 'max:20'],
+            'source_mode' => ['nullable', 'in:auto,social'],
         ]);
 
         $targetRegion = $data['region'] ?? $data['city'] ?? null;
         $limit = (int) ($data['limit'] ?? $tenant->effectiveDiscoveryBatchSize());
+        $sourceMode = (string) ($data['source_mode'] ?? 'auto');
 
         $res = $discovery->discoverForTenant(
             tenant: $tenant,
             customNiche: $data['niche'] ?? null,
             customCity: $targetRegion,
-            limit: $limit
+            limit: $limit,
+            sourceMode: $sourceMode
         );
 
         if (!empty($res['warning'])) {
@@ -383,7 +386,7 @@ class DashboardController extends Controller
             $forced = null;
         }
 
-        $asset = $analyzer->buildAssetForLead($tenant, $lead, $forced);
+        $asset = $analyzer->buildAssetForLead($tenant, $lead, $forced, null, true);
         $copy = $analyzer->buildOutreachCopy($tenant, $lead, $asset);
 
         ApprovalItem::create([

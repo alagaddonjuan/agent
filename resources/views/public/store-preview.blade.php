@@ -62,7 +62,7 @@
         <img src="{{ asset('images/q4i-logo-white-sm.png') }}" alt="Q4 International" style="height:26px;width:auto">
         <span style="color:var(--cyan);font-weight:600;font-size:14px">{{ $tenant->name }}</span>
       </div>
-      <span class="badge">● Dedicated Preview · {{ $platform }}</span>
+      <span class="badge">● Dedicated Preview · {{ $platform }}@if(!empty($findings['social_handle'])) ({{ $findings['social_handle'] }})@endif</span>
     </header>
 
     <section class="hero">
@@ -74,9 +74,14 @@
         @if($isEventio)
           Stop verifying fake bank transfer screenshots at your gate. Every buyer gets a unique signed QR ticket only after RexPay confirms cleared funds — with zero upfront setup cost.
         @else
-          We noticed you sell on <strong>{{ $platform }}</strong>. Here is a preview of your dedicated {{ $tenant->name }} storefront — zero upfront cost, just a <strong>1.5% escrow fee</strong> on completed sales.
+          We noticed you sell on <strong>{{ $platform }}</strong>@if(!empty($findings['social_handle'])) (<strong>{{ $findings['social_handle'] }}</strong>)@endif. Here is a preview of your dedicated {{ $tenant->name }} storefront — zero upfront cost, just a <strong>1.5% escrow fee</strong> on completed sales.
         @endif
       </p>
+      @if(!empty($findings['bio_summary']))
+        <div style="margin:-8px 0 18px;padding:10px 14px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid var(--line);font-size:13px;color:#D1D5DB">
+          <strong style="color:var(--cyan)">Public Profile Signal:</strong> {{ $findings['bio_summary'] }}
+        </div>
+      @endif
       <div class="cta-row">
         <a class="btn btn-primary" href="{{ route('public.asset.click', ['token' => $asset->token, 'action' => 'claim']) }}">Claim This Free Page Now →</a>
         <a class="btn btn-wa" href="{{ route('public.asset.click', ['token' => $asset->token, 'action' => 'whatsapp']) }}">Chat With Q4I on WhatsApp</a>

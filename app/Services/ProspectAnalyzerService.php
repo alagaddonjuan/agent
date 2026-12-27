@@ -14,8 +14,28 @@ use Throwable;
 class ProspectAnalyzerService
 {
     public function __construct(
-        protected Q4iSenderService $sender
+        protected Q4iSenderService $sender,
+        protected GeminiAgentService $gemini
     ) {
+    }
+
+    /**
+     * Detect login-walled social network profile URLs so raw HTTP scraping is skipped cleanly.
+     * (Public bio-link tools like linktr.ee, bumpa.shop, selar.co are NOT blocked here and scan freely!)
+     */
+    public function isSocialNetworkUrl(?string $url): bool
+    {
+        if (!filled($url)) {
+            return false;
+        }
+
+        $host = strtolower((string) (parse_url(trim((string) $url), PHP_URL_HOST) ?? ''));
+        $host = preg_replace('/^www\.|^m\./', '', $host) ?? $host;
+
+        return in_array($host, ['instagram.com', 'tiktok.com', 'facebook.com', 'fb.com', 'x.com', 'twitter.com'], true)
+            || str_ends_with($host, '.instagram.com')
+            || str_ends_with($host, '.tiktok.com')
+            || str_ends_with($host, '.facebook.com');
     }
 
     /**
@@ -71,7 +91,7 @@ class ProspectAnalyzerService
     {
         $targets = [];
         foreach ($leads as $lead) {
-            if ($this->isSafePublicUrl($lead->website_url)) {
+            if ($this->isSafePublicUrl($lead->website_url) && !$this->isSocialNetworkUrl($lead->website_url)) {
                 $targets[$lead->id] = trim((string) $lead->website_url);
             }
         }
@@ -179,6 +199,18 @@ class ProspectAnalyzerService
             $platform = 'TikTok';
         } elseif ($domain && str_contains($domain, 'facebook.com')) {
             $platform = 'Facebook';
+        } elseif ($domain && str_contains($domain, 'linktr.ee')) {
+            $platform = 'Linktree';
+        } elseif ($domain && str_contains($domain, 'beacons.ai')) {
+            $platform = 'Beacons';
+        } elseif ($domain && str_contains($domain, 'selar.co')) {
+            $platform = 'Selar';
+        } elseif ($domain && str_contains($domain, 'bumpa.shop')) {
+            $platform = 'Bumpa';
+        } elseif ($domain && str_contains($domain, 'paystack.shop')) {
+            $platform = 'Paystack Store';
+        } elseif ($domain && str_contains($domain, 'flutterwave.com')) {
+            $platform = 'Flutterwave Store';
         } elseif (str_contains($lower, 'cdn.shopify.com') || str_contains($lower, 'shopify.theme')) {
             $platform = 'Shopify';
         } elseif (str_contains($lower, 'woocommerce') || str_contains($lower, 'wp-content/plugins/woocommerce')) {
@@ -380,29 +412,172 @@ class ProspectAnalyzerService
     }
 
     /**
+     * Build a structured social-selling analysis for Instagram, TikTok & Facebook accounts
+     * using pre-extracted search metadata, optional live Google Search lookup, and bio-link scanning.
+     */
+    public function buildSocialAnalysis(Tenant $tenant, Lead $lead, bool $allowLiveLookup = false): array
+    {
+        $meta = $lead->metadata ?? [];
+        $platform = trim((string) ($meta['social_platform'] ?? ''));
+        if ($platform === '') {
+            $src = strtolower((string) $lead->source . ' ' . (string) $lead->website_url);
+            $platform = str_contains($src, 'tiktok')
+                ? 'TikTok'
+                : (str_contains($src, 'facebook') ? 'Facebook' : 'Instagram');
+        }
+
+        $handle = $lead->social_handle ?: null;
+        $bioSummary = filled($meta['bio_summary'] ?? null) ? trim((string) $meta['bio_summary']) : null;
+        $dmForPrice = isset($meta['dm_for_price']) ? (bool) $meta['dm_for_price'] : null;
+        $rawProducts = is_array($meta['sample_products'] ?? null) ? $meta['sample_products'] : [];
+        $bioLink = filled($meta['bio_link'] ?? null)
+            ? trim((string) $meta['bio_link'])
+            : (($lead->website_url && !$this->isSocialNetworkUrl($lead->website_url)) ? trim((string) $lead->website_url) : null);
+
+        if (!$bioSummary && $allowLiveLookup && $tenant->isGeminiLive() && ($handle || $lead->business_name)) {
+            $found = $this->gemini->analyzeSocialProfileWithWebSearch($tenant, $lead);
+            if (is_array($found)) {
+                $platform = filled($found['platform'] ?? null) ? trim((string) $found['platform']) : $platform;
+                $bioSummary = filled($found['bio_summary'] ?? null) ? trim((string) $found['bio_summary']) : $bioSummary;
+                if (!$bioLink && filled($found['bio_link'] ?? null) && !$this->isSocialNetworkUrl((string) $found['bio_link'])) {
+                    $bioLink = trim((string) $found['bio_link']);
+                }
+                if ($dmForPrice === null && isset($found['dm_for_price'])) {
+                    $dmForPrice = (bool) $found['dm_for_price'];
+                }
+                if (empty($rawProducts) && is_array($found['sample_products'] ?? null)) {
+                    $rawProducts = $found['sample_products'];
+                }
+            }
+        }
+
+        $products = [];
+        foreach (array_slice($rawProducts, 0, 3) as $item) {
+            if (!is_array($item) || empty($item['title'])) {
+                continue;
+            }
+            $products[] = [
+                'title' => mb_substr(trim((string) $item['title']), 0, 64),
+                'price' => filled($item['price'] ?? null) ? trim((string) $item['price']) : 'Escrow Ready',
+                'image' => isset($item['image']) && is_string($item['image']) && str_starts_with($item['image'], 'http') ? $item['image'] : null,
+            ];
+        }
+
+        $bioScan = null;
+        if ($bioLink && $this->isSafePublicUrl($bioLink)) {
+            $fetched = $this->fetchSingleWebsite($bioLink);
+            $bioScan = $this->inspectHtml($fetched['html'] ?? null, $bioLink, $fetched['status'] ?? null, $fetched['load_ms'] ?? null);
+            if (empty($products) && !empty($bioScan['products'])) {
+                $products = $bioScan['products'];
+            }
+        }
+
+        $hasProducts = !empty($products) || (bool) ($bioScan['has_products'] ?? false);
+        $isEventio = $tenant->slug === 'eventio';
+
+        $score = 78;
+        $gaps = [];
+
+        if (!$bioLink || $dmForPrice) {
+            $score -= 18;
+            $gaps[] = $isEventio
+                ? [
+                    'title' => "No Self-Serve QR Ticket Link in {$platform} Bio",
+                    'severity' => 'high',
+                    'detail' => 'Attendees asking for tickets in DMs or comments drop off when they cannot buy in one tap.',
+                    'q4i_fix' => 'Place one Eventio link in your bio supporting Bank Transfer, Card & USSD via RexPay.',
+                ]
+                : [
+                    'title' => "No Automated Checkout Link in {$platform} Bio",
+                    'severity' => 'high',
+                    'detail' => '"DM for price" friction loses impulse buyers who want to see price and pay immediately.',
+                    'q4i_fix' => 'Drop a single free Q4I checkout storefront link directly in your bio (₦0/mo).',
+                ];
+        }
+
+        $score -= 14;
+        $gaps[] = $isEventio
+            ? [
+                'title' => 'Fake Transfer Screenshot Risk at Event Gate',
+                'severity' => 'high',
+                'detail' => 'Manual bank alerts on WhatsApp slow down check-in lines and invite screenshot fraud.',
+                'q4i_fix' => 'Signed QR passes are issued strictly after RexPay confirms cleared funds.',
+            ]
+            : [
+                'title' => 'Manual Bank Transfer & Fake Alert Exposure',
+                'severity' => 'high',
+                'detail' => 'Accepting transfers straight from social DMs exposes orders to fake screenshot scams.',
+                'q4i_fix' => 'Q4I Escrow Vault locks cleared buyer funds before dispatch and releases 24h after PIN.',
+            ];
+
+        if (!$isEventio) {
+            $score -= 8;
+            $gaps[] = [
+                'title' => 'Unprotected Pay-on-Delivery & Manual Dispatch',
+                'severity' => 'medium',
+                'detail' => 'Rejected POD orders waste rider fees and manual courier booking slows fulfillment.',
+                'q4i_fix' => 'Shipbubble dispatches automatically only after funds are secured in Escrow Vault.',
+            ];
+        }
+
+        $gaps[] = [
+            'title' => 'Late-Night Social Inquiries Going Unanswered',
+            'severity' => 'medium',
+            'detail' => "Buyers scrolling {$platform} after hours often move on if nobody replies within minutes.",
+            'q4i_fix' => '24/7 Q4I WhatsApp Closer answers pricing/objections and sends the checkout link instantly.',
+        ];
+
+        $score = max(42, min(88, $score));
+
+        return [
+            'is_social' => true,
+            'platform' => $bioScan && !in_array($bioScan['platform'], ['Website', 'Instagram', 'TikTok'], true)
+                ? "{$platform} · {$bioScan['platform']}"
+                : $platform,
+            'social_handle' => $handle,
+            'bio_summary' => $bioSummary,
+            'domain' => $handle ?: ($bioLink ? (parse_url($bioLink, PHP_URL_HOST) ?: $bioLink) : ($lead->business_name ?: $lead->name)),
+            'has_products' => $hasProducts,
+            'products' => $products,
+            'gaps' => array_slice($gaps, 0, 4),
+            'audit_score' => $score,
+            'dm_for_price' => (bool) $dmForPrice,
+            'http_status' => $bioScan['http_status'] ?? null,
+            'load_ms' => $bioScan['load_ms'] ?? null,
+        ];
+    }
+
+    /**
      * Build & persist a Track A (store_preview) or Track B (tech_audit) ProspectAsset for a lead.
      */
     public function buildAssetForLead(
         Tenant $tenant,
         Lead $lead,
         ?string $forcedVariant = null,
-        ?array $prefetched = null
+        ?array $prefetched = null,
+        bool $allowLiveSocialLookup = false
     ): ProspectAsset {
-        $scan = $prefetched;
-        if ($scan === null && filled($lead->website_url)) {
-            $scan = $this->fetchSingleWebsite((string) $lead->website_url);
-        }
+        $isSocialLead = $this->isSocialNetworkUrl($lead->website_url)
+            || (!$lead->website_url && filled($lead->social_handle))
+            || in_array((string) $lead->source, ['instagram_signal', 'tiktok_signal', 'social_search'], true);
 
-        $analysis = $this->inspectHtml(
-            $scan['html'] ?? null,
-            $lead->website_url,
-            $scan['status'] ?? null,
-            $scan['load_ms'] ?? null
-        );
+        if ($isSocialLead && ($prefetched === null || empty($prefetched['html']))) {
+            $analysis = $this->buildSocialAnalysis($tenant, $lead, $allowLiveSocialLookup);
+        } else {
+            $scan = $prefetched;
+            if ($scan === null && filled($lead->website_url) && !$this->isSocialNetworkUrl($lead->website_url)) {
+                $scan = $this->fetchSingleWebsite((string) $lead->website_url);
+            }
 
-        // Override platform label if prospect only has a social handle
-        if (!$lead->website_url && filled($lead->social_handle)) {
-            $analysis['platform'] = str_contains(strtolower((string) $lead->source), 'tiktok') ? 'TikTok' : 'Instagram';
+            $analysis = $this->inspectHtml(
+                $scan['html'] ?? null,
+                $lead->website_url,
+                $scan['status'] ?? null,
+                $scan['load_ms'] ?? null
+            );
+            $analysis['is_social'] = false;
+            $analysis['social_handle'] = $lead->social_handle ?: null;
+            $analysis['bio_summary'] = $lead->metadata['bio_summary'] ?? null;
         }
 
         $strategy = $tenant->effectiveOutreachStrategy();
@@ -412,7 +587,11 @@ class ProspectAnalyzerService
             $variant = $strategy;
         } else {
             // ab_auto: match real signal first, otherwise balance 50/50 for clean A/B data
-            if ($analysis['has_products'] || (!$lead->website_url && filled($lead->social_handle))) {
+            if ($analysis['has_products']) {
+                $variant = 'store_preview';
+            } elseif (!empty($analysis['dm_for_price']) && !$analysis['has_products']) {
+                $variant = 'tech_audit';
+            } elseif (!$lead->website_url && filled($lead->social_handle)) {
                 $variant = 'store_preview';
             } elseif (filled($lead->website_url) && (!$analysis['has_products'] || $analysis['audit_score'] < 72)) {
                 $variant = 'tech_audit';
@@ -440,6 +619,9 @@ class ProspectAnalyzerService
             'source_platform' => $analysis['platform'],
             'audit_score' => $analysis['audit_score'],
             'findings' => [
+                'is_social' => (bool) ($analysis['is_social'] ?? false),
+                'social_handle' => $analysis['social_handle'] ?? null,
+                'bio_summary' => $analysis['bio_summary'] ?? null,
                 'platform' => $analysis['platform'],
                 'domain' => $analysis['domain'],
                 'has_products' => $analysis['has_products'],
@@ -473,7 +655,11 @@ class ProspectAnalyzerService
         $gapCount = max(2, count($gaps));
 
         if ($asset->variant === 'tech_audit') {
-            $smsRaw = "Hi {$greeting}! Flagged {$gapCount} checkout/conversion gaps on {$domain}. Free fix audit:";
+            $isSocial = !empty($findings['is_social']);
+            $handle = $findings['social_handle'] ?: $domain;
+            $smsRaw = $isSocial
+                ? "Hi {$greeting}! Audited {$handle} on {$platform} - flagged {$gapCount} sales leaks. Free fix:"
+                : "Hi {$greeting}! Flagged {$gapCount} checkout/conversion gaps on {$domain}. Free fix audit:";
             $sms = $this->sender->formatSinglePageSms($smsRaw, $url, 155);
 
             $topBullets = '';
@@ -506,7 +692,8 @@ class ProspectAnalyzerService
                 . "• Zero fake transfer screenshots at your gate — signed QR passes only issue after cleared funds.\n\n"
                 . "Preview your live page here: {$url}";
         } else {
-            $smsRaw = "Hi {$greeting}! Saw you sell on {$platform} - built a free Q4I store (N0/mo, 1.5% fee):";
+            $handleTag = !empty($findings['social_handle']) ? " ({$findings['social_handle']})" : '';
+            $smsRaw = "Hi {$greeting}! Saw you sell on {$platform}{$handleTag} - free Q4I store (N0/mo, 1.5% fee):";
             $emailSubject = "Built a free Q4I Escrow store preview for {$biz}";
             $emailBody = "Hi {$greeting},\n\n"
                 . "I noticed you're selling on {$platform} and built out a dedicated Q4I Social Commerce storefront preview for {$biz} with zero upfront cost — just a 1.5% escrow fee on completed sales (and ₦50 flat bank payout).\n\n"

@@ -307,6 +307,150 @@ class GeminiAgentService
     }
 
     /**
+     * Discover public Instagram, TikTok & Facebook sellers/organizers via Google Search grounding.
+     * Avoids login-walled raw scraping and captures publicly listed bios, WhatsApp numbers, bio links, and products.
+     */
+    public function discoverSocialSellersWithWebSearch(Tenant $tenant, string $niche, string $region, int $limit = 10): ?array
+    {
+        $apiKey = $tenant->effectiveGeminiKey();
+        if (!$apiKey) {
+            return null;
+        }
+
+        $brain = $tenant->product_brain ?? [];
+        $model = $tenant->effectiveAiModelFast();
+        $endpoint = config('valtora.gemini.endpoint', 'https://generativelanguage.googleapis.com/v1beta/interactions');
+        $revision = config('valtora.gemini.api_revision', '2026-05-20');
+        $timeout = max(45, (int) config('valtora.gemini.timeout', 45));
+
+        $systemInstruction = "You are a social commerce & event organizer researcher for {$tenant->name} ({$tenant->product_url}). "
+            . 'Pricing: ' . ($brain['pricing'] ?? '') . ' '
+            . 'Use Google Search to find REAL public Instagram (instagram.com), TikTok (tiktok.com), and Facebook seller or organizer accounts in the requested region. '
+            . 'Prioritize profiles that publicly display a WhatsApp/phone number, email, or bio link (linktr.ee, bumpa.shop, selar.co, etc.) in search snippets. '
+            . 'CRITICAL: Never invent or guess phone numbers, emails, or handles — return null if not publicly visible. '
+            . 'Output ONLY a valid JSON array — no prose.';
+
+        $prompt = "Find up to {$limit} REAL public Instagram, TikTok, or Facebook {$niche} accounts actively operating in {$region}.\n"
+            . "Return ONLY a JSON array where each element has exact keys:\n"
+            . "business_name (string), contact_name (string or null), phone (string or null), email (string or null), "
+            . "social_handle (string like @handle), social_platform (\"Instagram\", \"TikTok\", or \"Facebook\"), "
+            . "website_url (bio link or public profile URL, or null), city (string), "
+            . "bio_summary (concise 1-sentence summary of their public bio/offer), "
+            . "dm_for_price (boolean — true if they rely on DMs/WhatsApp instead of automated checkout), "
+            . "sample_products (array of up to 3 {\"title\": string, \"price\": string} actually seen in snippets, or []), "
+            . "signal_note (short 1-sentence fit reason), grade (\"A\", \"B\", or \"C\"), score (integer 1-100), "
+            . "reasoning (short fit note), draft_pitch (STRICTLY under 105 pure ASCII chars, NO Naira symbol use 'N', NO em-dash use '-'), "
+            . "wa_prefill_text (short WhatsApp starter text).";
+
+        try {
+            $response = Http::timeout($timeout)
+                ->withHeaders([
+                    'x-goog-api-key' => $apiKey,
+                    'Content-Type' => 'application/json',
+                    'Api-Revision' => $revision,
+                ])
+                ->post($endpoint, [
+                    'model' => $model,
+                    'system_instruction' => $systemInstruction,
+                    'tools' => [
+                        ['type' => 'google_search'],
+                    ],
+                    'input' => $prompt,
+                ]);
+
+            if (!$response->successful()) {
+                Log::warning('Q4I Social Seller search non-2xx', [
+                    'status' => $response->status(),
+                    'body' => substr($response->body(), 0, 500),
+                ]);
+
+                return null;
+            }
+
+            $text = $this->extractTextFromInteraction($response->json());
+            if (!$text) {
+                return null;
+            }
+
+            $cleaned = trim(preg_replace('/^```(?:json)?\s*|\s*```$/s', '', trim($text)) ?? '');
+            $decoded = json_decode($cleaned, true);
+            if (!is_array($decoded) && preg_match('/\[[\s\S]*\]/', $cleaned, $m)) {
+                $decoded = json_decode($m[0], true);
+            }
+
+            return is_array($decoded) ? array_values(array_filter($decoded, 'is_array')) : null;
+        } catch (Throwable $e) {
+            Log::warning('Q4I Social Seller search exception', ['error' => $e->getMessage()]);
+
+            return null;
+        }
+    }
+
+    /**
+     * Look up an individual lead's public social profile bio, products & bio-link via Google Search grounding.
+     */
+    public function analyzeSocialProfileWithWebSearch(Tenant $tenant, Lead $lead): ?array
+    {
+        $apiKey = $tenant->effectiveGeminiKey();
+        if (!$apiKey) {
+            return null;
+        }
+
+        $model = $tenant->effectiveAiModelFast();
+        $endpoint = config('valtora.gemini.endpoint', 'https://generativelanguage.googleapis.com/v1beta/interactions');
+        $revision = config('valtora.gemini.api_revision', '2026-05-20');
+
+        $handle = $lead->social_handle ?: '';
+        $biz = $lead->business_name ?: $lead->name;
+        $city = $lead->city ?: 'Nigeria';
+
+        $prompt = "Look up the public Instagram, TikTok, or Facebook profile for:\n"
+            . "Business: {$biz}\nHandle: {$handle}\nLocation: {$city}\n\n"
+            . "Return ONLY a valid JSON object (no prose) with keys: "
+            . "platform (\"Instagram\"|\"TikTok\"|\"Facebook\"), bio_summary (string or null), "
+            . "bio_link (string URL or null), has_checkout_link (boolean), dm_for_price (boolean), "
+            . "sample_products (array of up to 3 {\"title\": string, \"price\": string}), follower_signal (string or null). "
+            . "Never invent links or products not found in search results.";
+
+        try {
+            $response = Http::timeout(18)
+                ->withHeaders([
+                    'x-goog-api-key' => $apiKey,
+                    'Content-Type' => 'application/json',
+                    'Api-Revision' => $revision,
+                ])
+                ->post($endpoint, [
+                    'model' => $model,
+                    'tools' => [
+                        ['type' => 'google_search'],
+                    ],
+                    'input' => $prompt,
+                ]);
+
+            if (!$response->successful()) {
+                return null;
+            }
+
+            $text = $this->extractTextFromInteraction($response->json());
+            if (!$text) {
+                return null;
+            }
+
+            $cleaned = trim(preg_replace('/^```(?:json)?\s*|\s*```$/s', '', trim($text)) ?? '');
+            $decoded = json_decode($cleaned, true);
+            if (!is_array($decoded) && preg_match('/\{[\s\S]*\}/', $cleaned, $m)) {
+                $decoded = json_decode($m[0], true);
+            }
+
+            return is_array($decoded) ? $decoded : null;
+        } catch (Throwable $e) {
+            Log::warning('Q4I Social profile lookup exception', ['error' => $e->getMessage()]);
+
+            return null;
+        }
+    }
+
+    /**
      * Draft a channel-native follow-up nudge for step 1 (+2h), step 2 (+24h), or step 3 (+72h).
      * - SMS: strictly 1 GSM-7 SMS page (<= 155 pure ASCII chars) WITH clickable URL.
      * - Email: longer, persuasive, straight-to-the-point (90-140 words, 2-3 tight paragraphs).

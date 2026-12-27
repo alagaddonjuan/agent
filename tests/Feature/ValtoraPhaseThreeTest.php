@@ -177,4 +177,144 @@ class ValtoraPhaseThreeTest extends TestCase
             ->assertOk()
             ->assertSee('Proactive Outreach Playbook');
     }
+
+    public function test_social_seller_hunter_routes_products_to_preview_and_dm_for_price_to_audit(): void
+    {
+        \App\Models\PlatformSetting::current()->update([
+            'google_places_api_key' => null,
+            'gemini_api_key' => 'fake-engine-social',
+        ]);
+
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+
+        $json = json_encode([
+            [
+                'business_name' => 'Lekki Lace House',
+                'contact_name' => 'Ada',
+                'phone' => '+2348034440011',
+                'email' => null,
+                'social_handle' => 'lekkilacehouse',
+                'social_platform' => 'Instagram',
+                'website_url' => 'https://instagram.com/lekkilacehouse',
+                'city' => 'Lagos, Nigeria',
+                'bio_summary' => 'Luxury lace & wigs in Lekki with prices listed in highlights.',
+                'dm_for_price' => false,
+                'sample_products' => [
+                    ['title' => 'Bone Straight 22"', 'price' => 'NGN 90,000'],
+                ],
+                'signal_note' => 'Active IG wig seller.',
+                'grade' => 'A',
+                'score' => 91,
+                'reasoning' => 'High-ticket IG vendor.',
+                'draft_pitch' => 'Hi Ada! Free Q4I Escrow store built for Lekki Lace House.',
+                'wa_prefill_text' => 'Hi Q4I! Saw my IG store preview.',
+            ],
+            [
+                'business_name' => 'Gidi Watch Plug',
+                'contact_name' => 'Tunde',
+                'phone' => '+2348094440022',
+                'email' => null,
+                'social_handle' => '@gidiwatchplug',
+                'social_platform' => 'TikTok',
+                'website_url' => 'https://tiktok.com/@gidiwatchplug',
+                'city' => 'Lagos, Nigeria',
+                'bio_summary' => 'Luxury wristwatches. Bio says DM or WhatsApp for price.',
+                'dm_for_price' => true,
+                'sample_products' => [],
+                'signal_note' => 'Relies on DM for price.',
+                'grade' => 'A',
+                'score' => 87,
+                'reasoning' => 'High fake-alert risk.',
+                'draft_pitch' => 'Hi Tunde! Audited @gidiwatchplug on TikTok.',
+                'wa_prefill_text' => 'Hi Q4I! Saw my TikTok audit.',
+            ],
+        ]);
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'steps' => [[
+                    'type' => 'model_output',
+                    'content' => [['type' => 'text', 'text' => $json]],
+                ]],
+            ], 200),
+        ]);
+
+        $res = app(\App\Services\LeadDiscoveryService::class)
+            ->discoverForTenant($social, 'wig vendor', 'Lagos, Nigeria', 5, 'social');
+
+        $this->assertEquals('social_search', $res['engine']);
+        $this->assertEquals('Instagram & TikTok', $res['engine_label']);
+        $this->assertEquals(2, $res['created']);
+
+        // IG seller with products -> Track A store_preview
+        $igLead = Lead::where('social_handle', '@lekkilacehouse')->firstOrFail();
+        $this->assertEquals('store_preview', $igLead->outreach_variant);
+        $igAsset = $igLead->latestAsset;
+        $this->get('/p/' . $igAsset->token)
+            ->assertOk()
+            ->assertSee('@lekkilacehouse')
+            ->assertSee('Bone Straight 22"')
+            ->assertSee('Luxury lace', false)
+            ->assertDontSee('Gemini', false)
+            ->assertDontSee('Valtora', false);
+
+        // TikTok seller with DM-for-price & no products -> Track B tech_audit
+        $ttLead = Lead::where('social_handle', '@gidiwatchplug')->firstOrFail();
+        $this->assertEquals('tech_audit', $ttLead->outreach_variant);
+        $ttAsset = $ttLead->latestAsset;
+        $this->get('/a/' . $ttAsset->token)
+            ->assertOk()
+            ->assertSee('Social Selling Audit for')
+            ->assertSee('@gidiwatchplug')
+            ->assertSee('DM or WhatsApp for price')
+            ->assertDontSee('Gemini', false)
+            ->assertDontSee('Valtora', false);
+
+        // SMS copy strictly <= 155 pure GSM-7 ASCII chars with short URL
+        $analyzer = app(ProspectAnalyzerService::class);
+        $smsA = $analyzer->buildOutreachCopy($social, $igLead, $igAsset)['sms'];
+        $smsB = $analyzer->buildOutreachCopy($social, $ttLead, $ttAsset)['sms'];
+        $this->assertLessThanOrEqual(155, strlen($smsA));
+        $this->assertLessThanOrEqual(155, strlen($smsB));
+        $this->assertSame(1, preg_match('/^[\x20-\x7E]+$/', $smsA));
+        $this->assertSame(1, preg_match('/^[\x20-\x7E]+$/', $smsB));
+        $this->assertStringContainsString('/p/' . $igAsset->token, $smsA);
+        $this->assertStringContainsString('/a/' . $ttAsset->token, $smsB);
+    }
+
+    public function test_social_url_detector_skips_login_walls_but_allows_bio_links(): void
+    {
+        $analyzer = app(ProspectAnalyzerService::class);
+
+        $this->assertTrue($analyzer->isSocialNetworkUrl('https://www.instagram.com/q4international/'));
+        $this->assertTrue($analyzer->isSocialNetworkUrl('https://tiktok.com/@q4ilimited'));
+        $this->assertTrue($analyzer->isSocialNetworkUrl('https://m.facebook.com/q4iltd'));
+        $this->assertFalse($analyzer->isSocialNetworkUrl('https://linktr.ee/brandname'));
+        $this->assertFalse($analyzer->isSocialNetworkUrl('https://brand.bumpa.shop'));
+
+        $linktree = $analyzer->inspectHtml('<html><head><title>Brand Links</title></head><body><a href="#">Shop</a></body></html>', 'https://linktr.ee/brand', 200, 120);
+        $this->assertEquals('Linktree', $linktree['platform']);
+
+        $bumpa = $analyzer->inspectHtml('<html><head><title>Shop</title></head><body>₦15,000 Buy Now</body></html>', 'https://brand.bumpa.shop', 200, 120);
+        $this->assertEquals('Bumpa', $bumpa['platform']);
+        $this->assertTrue($bumpa['has_products']);
+    }
+
+    public function test_dashboard_social_discovery_mode_works_end_to_end(): void
+    {
+        $admin = User::where('email', 'admin@q4iltd.com')->firstOrFail();
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+
+        $this->actingAs($admin)->post('/app/tenant/switch', ['tenant_id' => $social->id]);
+        $this->actingAs($admin)->post('/app/leads/discover', [
+            'niche' => 'wig vendor',
+            'region' => 'Lagos, Nigeria',
+            'source_mode' => 'social',
+            'limit' => 4,
+        ])->assertRedirect('/app/leads?tab=approvals');
+
+        $this->assertEquals(4, Lead::where('tenant_id', $social->id)->where('source', 'social_search')->count());
+        $this->assertGreaterThan(0, ProspectAsset::where('tenant_id', $social->id)->where('variant', 'store_preview')->count());
+        $this->assertGreaterThan(0, ProspectAsset::where('tenant_id', $social->id)->where('variant', 'tech_audit')->count());
+    }
 }
