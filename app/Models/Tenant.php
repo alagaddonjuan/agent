@@ -41,6 +41,7 @@ class Tenant extends Model
         'auto_discovery_enabled',
         'auto_followup_enabled',
         'followup_mode',
+        'outreach_strategy',
     ];
 
     protected $hidden = [
@@ -106,6 +107,18 @@ class Tenant extends Model
     public function followupSequences(): HasMany
     {
         return $this->hasMany(FollowupSequence::class)->orderBy('scheduled_at');
+    }
+
+    public function prospectAssets(): HasMany
+    {
+        return $this->hasMany(ProspectAsset::class)->latest();
+    }
+
+    public function effectiveOutreachStrategy(): string
+    {
+        $val = (string) ($this->outreach_strategy ?: 'ab_auto');
+
+        return in_array($val, ['ab_auto', 'store_preview', 'tech_audit', 'standard'], true) ? $val : 'ab_auto';
     }
 
     public function effectiveDiscoveryQueries(): array

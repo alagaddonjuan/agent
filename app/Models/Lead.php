@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
 class Lead extends Model
@@ -28,6 +29,7 @@ class Lead extends Model
         'draft_pitch',
         'wa_handoff_url',
         'attribution_ref',
+        'outreach_variant',
         'autopilot_enabled',
         'escalated_to_human',
         'opted_out',
@@ -72,6 +74,16 @@ class Lead extends Model
     public function followupSequences(): HasMany
     {
         return $this->hasMany(FollowupSequence::class)->orderBy('step_number');
+    }
+
+    public function prospectAssets(): HasMany
+    {
+        return $this->hasMany(ProspectAsset::class)->latest();
+    }
+
+    public function latestAsset(): HasOne
+    {
+        return $this->hasOne(ProspectAsset::class)->latestOfMany();
     }
 
     public function hasOpenWhatsAppWindow(?Carbon $now = null): bool

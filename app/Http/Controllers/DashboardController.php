@@ -9,11 +9,13 @@ use App\Models\FollowupSequence;
 use App\Models\Lead;
 use App\Models\Message;
 use App\Models\PlatformSetting;
+use App\Models\ProspectAsset;
 use App\Models\Tenant;
 use App\Services\CloserOrchestratorService;
 use App\Services\FollowupEngineService;
 use App\Services\GeminiAgentService;
 use App\Services\LeadDiscoveryService;
+use App\Services\ProspectAnalyzerService;
 use App\Services\Q4iSenderService;
 use App\Services\WebhookProcessorService;
 use App\Services\WhatsAppCloudService;
@@ -127,7 +129,7 @@ class DashboardController extends Controller
         $search = trim((string) $request->query('q', ''));
         $tab = $request->query('tab', 'leads');
 
-        $query = $tenant->leads()->latest();
+        $query = $tenant->leads()->with('latestAsset')->latest();
         if ($stage && $stage !== 'all') {
             $query->where('stage', $stage);
         }
@@ -150,11 +152,55 @@ class DashboardController extends Controller
         $sequences = $tenant->followupSequences()->with('lead')->latest()->take(60)->get();
         $pendingFollowupsCount = $tenant->followupSequences()->whereIn('status', ['pending', 'queued'])->count();
 
+        // A/B Experiment Scoreboard (Track A: Store Preview vs Track B: Tech Audit)
+        $assets = $tenant->prospectAssets()->with('lead')->take(60)->get();
+        $buildTrackStats = function (string $variant) use ($tenant) {
+            $varAssets = ProspectAsset::where('tenant_id', $tenant->id)->where('variant', $variant)->get();
+            $leadIds = $varAssets->pluck('lead_id')->unique();
+            $total = $leadIds->count();
+            $viewed = $varAssets->where('views_count', '>', 0)->count();
+            $clicks = (int) $varAssets->sum('cta_clicks_count');
+            $replied = $leadIds->isEmpty() ? 0 : Message::where('tenant_id', $tenant->id)
+                ->where('direction', 'inbound')
+                ->whereHas('conversation', fn ($q) => $q->whereIn('lead_id', $leadIds))
+                ->distinct('conversation_id')
+                ->count('conversation_id');
+            $paid = $leadIds->isEmpty() ? 0 : Lead::whereIn('id', $leadIds)->where('stage', 'paid')->count();
+
+            return [
+                'total' => $total,
+                'viewed' => $viewed,
+                'view_rate' => $total > 0 ? round(($viewed / $total) * 100, 1) : 0,
+                'cta_clicks' => $clicks,
+                'replied' => $replied,
+                'reply_rate' => $total > 0 ? round(($replied / $total) * 100, 1) : 0,
+                'paid' => $paid,
+            ];
+        };
+
+        $abStats = [
+            'store_preview' => $buildTrackStats('store_preview'),
+            'tech_audit' => $buildTrackStats('tech_audit'),
+        ];
+        $abWinner = null;
+        if (($abStats['store_preview']['total'] + $abStats['tech_audit']['total']) >= 2) {
+            $aScore = ($abStats['store_preview']['reply_rate'] * 2) + $abStats['store_preview']['view_rate'] + ($abStats['store_preview']['cta_clicks'] * 10);
+            $bScore = ($abStats['tech_audit']['reply_rate'] * 2) + $abStats['tech_audit']['view_rate'] + ($abStats['tech_audit']['cta_clicks'] * 10);
+            if ($aScore > $bScore) {
+                $abWinner = 'store_preview';
+            } elseif ($bScore > $aScore) {
+                $abWinner = 'tech_audit';
+            }
+        }
+
         return view('app.leads', array_merge($shell, compact(
             'leads',
             'approvals',
             'sequences',
             'pendingFollowupsCount',
+            'assets',
+            'abStats',
+            'abWinner',
             'stage',
             'grade',
             'search',
@@ -327,6 +373,32 @@ class DashboardController extends Controller
             ->with('status', "Processed {$stats['processed']} due follow-up(s): {$stats['sent']} sent, {$stats['queued']} queued for approval, {$stats['deferred_wat']} held for WAT window, {$stats['cancelled']} cancelled.");
     }
 
+    public function generateLeadAsset(Request $request, Lead $lead, ProspectAnalyzerService $analyzer)
+    {
+        $tenant = $this->activeTenant($request);
+        abort_if($lead->tenant_id !== $tenant->id, 404);
+
+        $forced = $request->input('variant');
+        if (!in_array($forced, ['store_preview', 'tech_audit'], true)) {
+            $forced = null;
+        }
+
+        $asset = $analyzer->buildAssetForLead($tenant, $lead, $forced);
+        $copy = $analyzer->buildOutreachCopy($tenant, $lead, $asset);
+
+        ApprovalItem::create([
+            'tenant_id' => $tenant->id,
+            'lead_id' => $lead->id,
+            'type' => 'outbound_pitch',
+            'channel' => filled($lead->phone) ? 'sms' : (filled($lead->email) ? 'email' : 'instagram_dm'),
+            'title' => ($asset->isAudit() ? '[Track B · Audit] ' : '[Track A · Preview] ') . ($lead->business_name ?: $lead->name),
+            'draft_content' => filled($lead->phone) ? $copy['sms'] : $copy['email_body'],
+            'status' => 'pending',
+        ]);
+
+        return back()->with('status', 'Built ' . ($asset->isAudit() ? 'Conversion Audit' : 'Store Preview') . " page ({$asset->publicUrl()}) and queued outreach draft!");
+    }
+
     public function enrollLeadFollowup(Request $request, Lead $lead, FollowupEngineService $engine)
     {
         $tenant = $this->activeTenant($request);
@@ -492,9 +564,10 @@ class DashboardController extends Controller
             $approval->lead->update(['last_contacted_at' => now(), 'stage' => $approval->lead->stage === 'paid' ? 'paid' : 'conversing']);
         } elseif ($approval->lead && $approval->channel === 'sms' && $approval->lead->phone) {
             $smsType = in_array($approval->type, ['outbound_pitch', 'cross_sell'], true) ? 'promotional' : 'transactional';
-            $smsBody = $sender->formatSinglePageSms($approval->draft_content, $sender->shortWaUrl($tenant), 155);
+            $assetUrl = $approval->lead->latestAsset?->publicUrl() ?: $sender->shortWaUrl($tenant);
+            $smsBody = $sender->formatSinglePageSms($approval->draft_content, $assetUrl, 155);
             $approval->draft_content = $smsBody;
-            $send = $sender->sendSms($tenant, $approval->lead->phone, $smsBody, $smsType, null, $sender->shortWaUrl($tenant), true);
+            $send = $sender->sendSms($tenant, $approval->lead->phone, $smsBody, $smsType, null, $assetUrl, true);
 
             if (($send['status'] ?? '') === 'scheduled') {
                 $approval->update([
@@ -527,13 +600,16 @@ class DashboardController extends Controller
             $emailBody = strlen(trim($approval->draft_content)) < 180 && $approval->type === 'outbound_pitch'
                 ? app(GeminiAgentService::class)->generateEmailOutreachBody($tenant, $approval->lead)
                 : $approval->draft_content;
+            $asset = $approval->lead->latestAsset;
             $send = $sender->sendEmail(
                 toEmail: $approval->lead->email,
                 subject: $approval->title,
                 body: $emailBody,
                 tenant: $tenant,
+                ctaUrl: $asset?->publicUrl(),
+                ctaLabel: $asset ? ($asset->isAudit() ? 'View Your Free Conversion Audit' : 'Preview Your Live Storefront') : null,
                 waUrl: $approval->lead->wa_handoff_url,
-                eyebrow: ucwords(str_replace('_', ' ', $approval->type)),
+                eyebrow: $asset ? ($asset->isAudit() ? 'Free Conversion Audit' : 'Dedicated Live Preview') : ucwords(str_replace('_', ' ', $approval->type)),
                 headline: $approval->title
             );
             $deliveryNote = $send['simulated'] ? 'Logged HTML Email (configure MailBaby SMTP in .env)' : ($send['ok'] ? 'Sent branded HTML Email via MailBaby' : 'Email send failed — check logs');
@@ -1028,6 +1104,7 @@ class DashboardController extends Controller
             'discovery_cities_csv' => ['nullable', 'string', 'max:500'],
             'discovery_batch_size' => ['nullable', 'integer', 'min:1', 'max:20'],
             'auto_dispatch_discovery' => ['nullable', 'boolean'],
+            'outreach_strategy' => ['nullable', 'in:ab_auto,store_preview,tech_audit,standard'],
         ]);
 
         $parseCsv = fn (?string $csv) => filled($csv)
@@ -1060,6 +1137,7 @@ class DashboardController extends Controller
             'auto_dispatch_discovery' => $request->boolean('auto_dispatch_discovery'),
             'discovery_batch_size' => (int) ($data['discovery_batch_size'] ?? 10),
             'followup_mode' => $data['followup_mode'] ?? 'approval_queue',
+            'outreach_strategy' => $data['outreach_strategy'] ?? 'ab_auto',
             'discovery_queries' => $parseCsv($data['discovery_queries_csv'] ?? null),
             'discovery_cities' => $parseCsv($data['discovery_cities_csv'] ?? null),
         ];

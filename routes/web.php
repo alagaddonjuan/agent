@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\ProspectAssetController;
 use App\Http\Controllers\WidgetController;
 use App\Models\Tenant;
 use Illuminate\Support\Facades\Route;
@@ -26,6 +27,11 @@ Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 // Embeddable Website Sales Concierge Widget JS
 Route::get('/widget/{tenant:slug}.js', [WidgetController::class, 'script'])->name('widget.script');
 
+// Public Proactive Value-First Preview, Audit & Tracked CTA Redirects (A/B Engine)
+Route::get('/p/{token}', [ProspectAssetController::class, 'showPreview'])->name('public.preview');
+Route::get('/a/{token}', [ProspectAssetController::class, 'showAudit'])->name('public.audit');
+Route::get('/g/{token}/{action}', [ProspectAssetController::class, 'trackClick'])->name('public.asset.click');
+
 // Authenticated Valtora Control Center
 Route::middleware('auth')->prefix('app')->name('app.')->group(function () {
     Route::post('/tenant/switch', [DashboardController::class, 'switchTenant'])->name('tenant.switch');
@@ -36,6 +42,7 @@ Route::middleware('auth')->prefix('app')->name('app.')->group(function () {
     Route::post('/leads/import', [DashboardController::class, 'importLeadsCsv'])->name('leads.import');
     Route::post('/leads/discover', [DashboardController::class, 'runDiscoveryBatch'])->name('leads.discover');
     Route::post('/leads/{lead}/score', [DashboardController::class, 'scoreLead'])->name('leads.score');
+    Route::post('/leads/{lead}/generate-asset', [DashboardController::class, 'generateLeadAsset'])->name('leads.generate-asset');
     Route::post('/leads/{lead}/enroll-followup', [DashboardController::class, 'enrollLeadFollowup'])->name('leads.enroll-followup');
     Route::post('/leads/{lead}/toggle-optout', [DashboardController::class, 'toggleLeadOptOut'])->name('leads.toggle-optout');
     Route::post('/followups/run', [DashboardController::class, 'runFollowups'])->name('followups.run');

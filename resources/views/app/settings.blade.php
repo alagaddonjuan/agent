@@ -216,6 +216,15 @@
               </select>
             </div>
           </div>
+          <div class="v-field">
+            <label class="v-label">Proactive Outreach Playbook (A/B Experiment Mode)</label>
+            <select class="v-select" name="outreach_strategy">
+              <option value="ab_auto" {{ ($activeTenant->outreach_strategy ?? 'ab_auto') === 'ab_auto' ? 'selected' : '' }}>Auto A/B: Preview for Product Stores, Audit for Gaps (Recommended)</option>
+              <option value="store_preview" {{ ($activeTenant->outreach_strategy ?? '') === 'store_preview' ? 'selected' : '' }}>Always Track A: Instant Store / Ticket Preview (/p/...)</option>
+              <option value="tech_audit" {{ ($activeTenant->outreach_strategy ?? '') === 'tech_audit' ? 'selected' : '' }}>Always Track B: Conversion &amp; Tech Audit (/a/...)</option>
+              <option value="standard" {{ ($activeTenant->outreach_strategy ?? '') === 'standard' ? 'selected' : '' }}>Standard Text Pitch (No Hosted Asset Page)</option>
+            </select>
+          </div>
           <div class="flex flex-col gap-2 mb-3" style="font-size:12.5px">
             <label class="flex items-center gap-2 text-mute"><input type="checkbox" name="auto_discovery_enabled" value="1" {{ $activeTenant->auto_discovery_enabled ? 'checked' : '' }}> Run daily auto-discovery cron for this workspace</label>
             <label class="flex items-center gap-2 text-mute"><input type="checkbox" name="auto_followup_enabled" value="1" {{ $activeTenant->auto_followup_enabled ? 'checked' : '' }}> Auto-enroll unclosed leads (+2h / +24h / +72h)</label>

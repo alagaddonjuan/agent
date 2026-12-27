@@ -14,7 +14,8 @@ class LeadDiscoveryService
     public function __construct(
         protected GeminiAgentService $gemini,
         protected WhatsAppCloudService $whatsapp,
-        protected Q4iSenderService $sender
+        protected Q4iSenderService $sender,
+        protected ProspectAnalyzerService $analyzer
     ) {
     }
 
@@ -184,7 +185,13 @@ class LeadDiscoveryService
             ? $this->gemini->scoreAndDraftBatch($tenant, $needsScoring)
             : [];
 
-        // Pass 2: apply scores, pick cold-safe channel, optionally auto-dispatch, queue Approvals
+        // Concurrent prefetch of public prospect websites when Proactive A/B Preview/Audit mode is active
+        $strategy = $tenant->effectiveOutreachStrategy();
+        $prefetchedSites = ($strategy !== 'standard' && !empty($createdLeads))
+            ? $this->analyzer->prefetchWebsitesBatch($createdLeads)
+            : [];
+
+        // Pass 2: apply scores, build Track A Preview / Track B Audit asset, pick cold-safe channel, queue/dispatch
         foreach ($createdLeads as $idx => $lead) {
             $scored = $inlineScored[$lead->id] ?? $batchScored[$lead->id];
             $handoffUrl = $this->whatsapp->buildHandoffUrl($tenant, $scored['wa_prefill_text']);
@@ -200,13 +207,30 @@ class LeadDiscoveryService
 
             $channel = $this->pickBestChannel($tenant, $lead);
             $shortWa = $this->sender->shortWaUrl($tenant);
+            $asset = null;
+            $fallbackUrl = $shortWa;
+            $emailSubject = "Quick idea for {$lead->business_name}";
+            $trackLabel = '';
 
-            // Strictly 1-page GSM-7 SMS with short clickable URL; rich multi-paragraph copy for Email
-            $draftBody = match ($channel) {
-                'sms' => $this->sender->formatSinglePageSms($scored['draft_pitch'], $shortWa, 155),
-                'email' => $this->gemini->generateEmailOutreachBody($tenant, $lead),
-                default => $scored['draft_pitch'] . "\n\nWhatsApp: {$shortWa}",
-            };
+            if ($strategy !== 'standard') {
+                $asset = $this->analyzer->buildAssetForLead($tenant, $lead, null, $prefetchedSites[$lead->id] ?? null);
+                $copy = $this->analyzer->buildOutreachCopy($tenant, $lead, $asset);
+                $fallbackUrl = $asset->publicUrl();
+                $emailSubject = $copy['email_subject'];
+                $trackLabel = $asset->isAudit() ? '[Track B · Audit] ' : '[Track A · Preview] ';
+
+                $draftBody = match ($channel) {
+                    'email' => $copy['email_body'],
+                    default => $copy['sms'],
+                };
+            } else {
+                // Standard mode: 1-page GSM-7 SMS with short clickable URL; rich multi-paragraph copy for Email
+                $draftBody = match ($channel) {
+                    'sms' => $this->sender->formatSinglePageSms($scored['draft_pitch'], $shortWa, 155),
+                    'email' => $this->gemini->generateEmailOutreachBody($tenant, $lead),
+                    default => $scored['draft_pitch'] . "\n\nWhatsApp: {$shortWa}",
+                };
+            }
 
             $approvalStatus = 'pending';
             $approvedAt = null;
@@ -218,7 +242,7 @@ class LeadDiscoveryService
                 && $sentToday < $tenant->daily_outbound_cap
             ) {
                 if ($channel === 'sms' && filled($lead->phone)) {
-                    $send = $this->sender->sendSms($tenant, $lead->phone, $draftBody, 'promotional', null, $shortWa, true);
+                    $send = $this->sender->sendSms($tenant, $lead->phone, $draftBody, 'promotional', null, $fallbackUrl, true);
                     if (($send['status'] ?? '') === 'scheduled' && !empty($send['scheduled_for'])) {
                         $approvalStatus = 'scheduled';
                         $scheduledFor = $send['scheduled_for'];
@@ -231,12 +255,14 @@ class LeadDiscoveryService
                 } elseif ($channel === 'email' && filled($lead->email)) {
                     $send = $this->sender->sendEmail(
                         toEmail: $lead->email,
-                        subject: "Quick idea for {$lead->business_name}",
+                        subject: $emailSubject,
                         body: $draftBody,
                         tenant: $tenant,
+                        ctaUrl: $asset?->publicUrl(),
+                        ctaLabel: $asset ? ($asset->isAudit() ? 'View Your Free Conversion Audit' : 'Preview Your Live Storefront') : null,
                         waUrl: $handoffUrl,
-                        eyebrow: 'Q4I Outreach',
-                        headline: "Quick idea for {$lead->business_name}"
+                        eyebrow: $asset ? ($asset->isAudit() ? 'Free Conversion Audit' : 'Dedicated Live Preview') : 'Q4I Outreach',
+                        headline: $emailSubject
                     );
                     if ($send['ok'] ?? false) {
                         $approvalStatus = 'approved';
@@ -252,7 +278,7 @@ class LeadDiscoveryService
                 'lead_id' => $lead->id,
                 'type' => 'outbound_pitch',
                 'channel' => $channel,
-                'title' => "Signal Hunt: {$lead->business_name} ({$lead->city})",
+                'title' => "{$trackLabel}Signal Hunt: {$lead->business_name} ({$lead->city})",
                 'draft_content' => $draftBody,
                 'status' => $approvalStatus,
                 'scheduled_for' => $scheduledFor,

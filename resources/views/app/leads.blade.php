@@ -15,9 +15,10 @@
 @section('content')
   <div class="flex items-center justify-between flex-wrap gap-3 mb-3">
     <div class="v-tabs">
-      <a href="{{ route('app.leads', ['tab' => 'leads']) }}" class="{{ !in_array($tab, ['approvals', 'followups'], true) ? 'active' : '' }}">Leads Pipeline ({{ $leads->count() }})</a>
+      <a href="{{ route('app.leads', ['tab' => 'leads']) }}" class="{{ !in_array($tab, ['approvals', 'followups', 'experiments'], true) ? 'active' : '' }}">Leads Pipeline ({{ $leads->count() }})</a>
       <a href="{{ route('app.leads', ['tab' => 'approvals']) }}" class="{{ $tab === 'approvals' ? 'active' : '' }}">Approval Queue ({{ $navPendingApprovals }} pending)</a>
       <a href="{{ route('app.leads', ['tab' => 'followups']) }}" class="{{ $tab === 'followups' ? 'active' : '' }}">Follow-Up Cadence ({{ $pendingFollowupsCount ?? 0 }})</a>
+      <a href="{{ route('app.leads', ['tab' => 'experiments']) }}" class="{{ $tab === 'experiments' ? 'active' : '' }}">A/B Experiments ({{ ($assets ?? collect())->count() }})</a>
     </div>
     <span class="v-badge {{ $activeTenant->activeDiscoveryEngineLabel() === 'Sandbox' ? 'sandbox' : 'live' }}">
       Hunter: {{ $activeTenant->activeDiscoveryEngineLabel() }}
@@ -87,6 +88,81 @@
       @empty
         <p class="text-mute">No approval items found.</p>
       @endforelse
+    </div>
+  @elseif($tab === 'experiments')
+    @php
+      $a = $abStats['store_preview'] ?? ['total'=>0,'viewed'=>0,'view_rate'=>0,'cta_clicks'=>0,'replied'=>0,'reply_rate'=>0,'paid'=>0];
+      $b = $abStats['tech_audit'] ?? ['total'=>0,'viewed'=>0,'view_rate'=>0,'cta_clicks'=>0,'replied'=>0,'reply_rate'=>0,'paid'=>0];
+    @endphp
+    <div class="v-grid-equal mb-3 rv">
+      <div class="v-card">
+        <div class="v-card-hd">
+          <div>
+            <h3>Track A — Instant Store / Ticket Preview</h3>
+            <span class="mono">Hosted at /p/{token} · Used when products or social shops are found</span>
+          </div>
+          @if(($abWinner ?? null) === 'store_preview')
+            <span class="v-badge live">WINNER</span>
+          @else
+            <span class="v-badge cyan">TRACK A</span>
+          @endif
+        </div>
+        <div class="v-grid-equal" style="gap:10px">
+          <div><div class="mono">Assets Built</div><div style="font-size:26px;font-weight:700">{{ $a['total'] }}</div></div>
+          <div><div class="mono">Opened / View %</div><div style="font-size:26px;font-weight:700">{{ $a['viewed'] }} <span style="font-size:13px;color:var(--v-cyan)">({{ $a['view_rate'] }}%)</span></div></div>
+          <div><div class="mono">CTA Clicks</div><div style="font-size:26px;font-weight:700">{{ $a['cta_clicks'] }}</div></div>
+          <div><div class="mono">Replies / Paid</div><div style="font-size:26px;font-weight:700">{{ $a['replied'] }} <span style="font-size:13px;color:var(--v-success)">· {{ $a['paid'] }} paid</span></div></div>
+        </div>
+      </div>
+
+      <div class="v-card">
+        <div class="v-card-hd">
+          <div>
+            <h3>Track B — Conversion &amp; Tech Audit</h3>
+            <span class="mono">Hosted at /a/{token} · Used when sites lack products or have gaps</span>
+          </div>
+          @if(($abWinner ?? null) === 'tech_audit')
+            <span class="v-badge live">WINNER</span>
+          @else
+            <span class="v-badge sandbox">TRACK B</span>
+          @endif
+        </div>
+        <div class="v-grid-equal" style="gap:10px">
+          <div><div class="mono">Assets Built</div><div style="font-size:26px;font-weight:700">{{ $b['total'] }}</div></div>
+          <div><div class="mono">Opened / View %</div><div style="font-size:26px;font-weight:700">{{ $b['viewed'] }} <span style="font-size:13px;color:var(--v-cyan)">({{ $b['view_rate'] }}%)</span></div></div>
+          <div><div class="mono">CTA Clicks</div><div style="font-size:26px;font-weight:700">{{ $b['cta_clicks'] }}</div></div>
+          <div><div class="mono">Replies / Paid</div><div style="font-size:26px;font-weight:700">{{ $b['replied'] }} <span style="font-size:13px;color:var(--v-success)">· {{ $b['paid'] }} paid</span></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="v-card rv">
+      <div class="v-card-hd">
+        <h3>Generated Prospect Preview &amp; Audit Pages</h3>
+        <span class="v-badge blue">Strategy: {{ strtoupper($activeTenant->effectiveOutreachStrategy()) }}</span>
+      </div>
+      <div class="v-table-wrap">
+        <table class="v-table">
+          <thead><tr><th>Lead</th><th>Track</th><th>Platform / Score</th><th>Views</th><th>CTA Clicks</th><th>Link</th></tr></thead>
+          <tbody>
+            @forelse(($assets ?? []) as $asset)
+              <tr>
+                <td>
+                  <div style="font-weight:600">{{ $asset->lead?->business_name ?: ($asset->lead?->name ?: 'Lead') }}</div>
+                  <div class="text-mute" style="font-size:11.5px">{{ Str::limit($asset->findings['summary'] ?? '', 80) }}</div>
+                </td>
+                <td><span class="v-badge {{ $asset->isAudit() ? 'sandbox' : 'cyan' }}">{{ $asset->isAudit() ? 'Track B · Audit' : 'Track A · Preview' }}</span></td>
+                <td style="font-size:12.5px">{{ $asset->source_platform ?: 'Web' }} @if($asset->audit_score)<span class="mono">· {{ $asset->audit_score }}/100</span>@endif</td>
+                <td style="font-family:var(--v-mono)">{{ $asset->views_count }}</td>
+                <td style="font-family:var(--v-mono);color:var(--v-success)">{{ $asset->cta_clicks_count }}</td>
+                <td><a class="v-btn ghost xs" href="{{ $asset->publicUrl() }}" target="_blank" rel="noopener">Open ↗</a></td>
+              </tr>
+            @empty
+              <tr><td colspan="6" class="text-mute">No preview or audit pages generated yet. Run a Live Lead Hunt or click "+ Preview/Audit" on any lead!</td></tr>
+            @endforelse
+          </tbody>
+        </table>
+      </div>
     </div>
   @elseif($tab === 'followups')
     <div class="v-card rv">
@@ -289,6 +365,16 @@
                 <td style="font-family:var(--v-mono)">₦{{ number_format($lead->attributed_revenue, 0) }}</td>
                 <td>
                   <div class="flex gap-2 flex-wrap">
+                    @if($lead->latestAsset)
+                      <a class="v-btn {{ $lead->latestAsset->isAudit() ? 'ghost' : 'success' }} xs" href="{{ $lead->latestAsset->publicUrl() }}" target="_blank" rel="noopener">
+                        {{ $lead->latestAsset->isAudit() ? 'Audit (' . $lead->latestAsset->audit_score . ') ↗' : 'Preview ↗' }}
+                      </a>
+                    @else
+                      <form method="POST" action="{{ route('app.leads.generate-asset', $lead) }}">
+                        @csrf
+                        <button class="v-btn ghost xs" type="submit">+ Preview/Audit</button>
+                      </form>
+                    @endif
                     <form method="POST" action="{{ route('app.leads.score', $lead) }}">
                       @csrf
                       <button class="v-btn ai xs" type="submit">✦ Score</button>
