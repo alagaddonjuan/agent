@@ -159,9 +159,17 @@
                   @endif
                   @if($asset->audit_score)<span class="mono">· {{ $asset->audit_score }}/100</span>@endif
                 </td>
-                <td style="font-family:var(--v-mono)">{{ $asset->views_count }}</td>
+                <td style="font-family:var(--v-mono)">
+                  {{ $asset->views_count }}
+                  @if(!empty($asset->findings['last_visitor']))
+                    @php $lv = $asset->findings['last_visitor']; @endphp
+                    <div class="text-mute" style="font-size:10px;font-family:var(--v-sans);margin-top:2px">
+                      {{ $lv['device'] ?? 'Web' }} · {{ $lv['browser'] ?? 'Browser' }} · {{ $lv['ip'] ?? '' }}
+                    </div>
+                  @endif
+                </td>
                 <td style="font-family:var(--v-mono);color:var(--v-success)">{{ $asset->cta_clicks_count }}</td>
-                <td><a class="v-btn ghost xs" href="{{ $asset->publicUrl() }}" target="_blank" rel="noopener">Open ↗</a></td>
+                <td><a class="v-btn ghost xs" href="{{ $asset->publicUrl() }}?preview=1" target="_blank" rel="noopener">Open ↗</a></td>
               </tr>
             @empty
               <tr><td colspan="6" class="text-mute">No preview or audit pages generated yet. Run a Live Lead Hunt or click "+ Preview/Audit" on any lead!</td></tr>
@@ -379,7 +387,7 @@
                 <td>
                   <div class="flex gap-2 flex-wrap">
                     @if($lead->latestAsset)
-                      <a class="v-btn {{ $lead->latestAsset->isAudit() ? 'ghost' : 'success' }} xs" href="{{ $lead->latestAsset->publicUrl() }}" target="_blank" rel="noopener">
+                      <a class="v-btn {{ $lead->latestAsset->isAudit() ? 'ghost' : 'success' }} xs" href="{{ $lead->latestAsset->publicUrl() }}?preview=1" target="_blank" rel="noopener">
                         {{ $lead->latestAsset->isAudit() ? 'Audit (' . $lead->latestAsset->audit_score . ') ↗' : 'Preview ↗' }}
                       </a>
                       <form method="POST" action="{{ route('app.leads.generate-asset', $lead) }}">

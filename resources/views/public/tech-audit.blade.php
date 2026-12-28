@@ -584,6 +584,11 @@
         <span class="brand-label">Q4I Growth <span class="brand-tag">Audit</span></span>
       </a>
       <div class="topbar-right">
+        @if(!empty($isTeamPreview))
+          <span class="meta-pill" style="background:rgba(245,158,11,.14);color:#FCD34D;border-color:rgba(245,158,11,.35);font-weight:600">
+            Admin Preview · Not Tracked
+          </span>
+        @endif
         <span class="meta-pill">
           Platform: <strong>{{ $platform }}</strong>
           @if($loadMs)· {{ number_format($loadMs / 1000, 1) }}s fetch @endif

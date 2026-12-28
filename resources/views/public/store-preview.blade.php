@@ -108,6 +108,9 @@
     <div class="preview-bar-left">
       <img src="{{ asset('images/q4i-logo-white-sm.png') }}" alt="Q4 International" style="height:20px;width:auto">
       <span>Free Preview built for <strong>{{ $biz }}</strong> · {{ $isEventio ? '₦0 free events · 5% paid tickets' : '₦0/mo · 1.5% escrow fee · ₦50 payout' }}</span>
+      @if(!empty($isTeamPreview))
+        <span style="background:rgba(245,158,11,.18);color:#FCD34D;border:1px solid rgba(245,158,11,.4);font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;letter-spacing:.03em">Admin Preview · Views Not Tracked</span>
+      @endif
     </div>
     <a class="preview-bar-cta" href="{{ route('public.asset.click', ['token' => $asset->token, 'action' => 'claim']) }}">
       Claim This Free {{ $isEventio ? 'Event Page' : 'Storefront' }} →

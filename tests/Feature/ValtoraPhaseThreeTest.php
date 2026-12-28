@@ -687,4 +687,88 @@ class ValtoraPhaseThreeTest extends TestCase
         $this->assertStringContainsStringIgnoringCase('worldwide', $reply['reply']);
         $this->assertStringNotContainsStringIgnoringCase('shipbubble', $reply['reply']);
     }
+
+    public function test_admin_preview_and_link_bots_do_not_trigger_prospect_tracking_while_real_visitors_record_device_and_ip(): void
+    {
+        $admin = User::where('email', 'admin@q4iltd.com')->firstOrFail();
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+        $lead = Lead::create([
+            'tenant_id' => $social->id,
+            'name' => 'Jaytees Abuja',
+            'business_name' => 'Jaytees Women Clothes',
+            'phone' => '+2348035550999',
+            'website_url' => 'https://jayteesclothing.com',
+            'source' => 'google_places',
+            'stage' => 'approval_pending',
+        ]);
+
+        $previewAsset = ProspectAsset::create([
+            'tenant_id' => $social->id,
+            'lead_id' => $lead->id,
+            'token' => 'prevtest',
+            'variant' => 'store_preview',
+            'source_url' => 'https://jayteesclothing.com',
+            'source_platform' => 'Shopify',
+            'audit_score' => 80,
+            'findings' => ['platform' => 'Shopify', 'domain' => 'jayteesclothing.com', 'has_products' => true, 'products' => [], 'gaps' => []],
+        ]);
+
+        $auditAsset = ProspectAsset::create([
+            'tenant_id' => $social->id,
+            'lead_id' => $lead->id,
+            'token' => 'audittest',
+            'variant' => 'tech_audit',
+            'source_url' => 'https://jayteesclothing.com',
+            'source_platform' => 'Website',
+            'audit_score' => 38,
+            'findings' => ['platform' => 'Website', 'domain' => 'jayteesclothing.com', 'has_products' => false, 'products' => [], 'gaps' => [['title' => 'Missing HTTPS', 'severity' => 'high', 'detail' => 'No SSL.', 'q4i_fix' => 'Auto SSL.']]],
+        ]);
+
+        // 1. Logged-in admin opening /p/, /a/, and /g/ -> shows Admin Preview badge, zero tracking!
+        $this->actingAs($admin)->get('/p/prevtest')
+            ->assertOk()
+            ->assertSee('Admin Preview · Views Not Tracked');
+
+        $this->actingAs($admin)->get('/a/audittest')
+            ->assertOk()
+            ->assertSee('Admin Preview · Not Tracked');
+
+        $this->actingAs($admin)->get('/g/prevtest/claim')
+            ->assertStatus(302);
+
+        $this->assertEquals(0, $previewAsset->fresh()->views_count);
+        $this->assertEquals(0, $previewAsset->fresh()->cta_clicks_count);
+        $this->assertNull($previewAsset->fresh()->first_viewed_at);
+        $this->assertEquals(0, $auditAsset->fresh()->views_count);
+        $this->assertEquals(0, \App\Models\AgentActivity::where('category', 'engagement')->count());
+
+        // 2. Guest with ?preview=1 or WhatsApp/Facebook link-preview crawlers -> zero tracking!
+        auth()->logout();
+        $this->get('/p/prevtest?preview=1')->assertOk()->assertSee('Admin Preview');
+        $this->withHeaders(['User-Agent' => 'WhatsApp/2.23.20.0 A'])->get('/a/audittest')->assertOk();
+        $this->withHeaders(['User-Agent' => 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)'])->get('/a/audittest')->assertOk();
+
+        $this->assertEquals(0, $previewAsset->fresh()->views_count);
+        $this->assertEquals(0, $auditAsset->fresh()->views_count);
+        $this->assertEquals(0, \App\Models\AgentActivity::where('category', 'engagement')->count());
+
+        // 3. Real unauthenticated prospect on iPhone Safari -> tracked with device, browser, and IP!
+        $iphoneUa = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+        $this->withHeaders(['User-Agent' => $iphoneUa])
+            ->get('/a/audittest')
+            ->assertOk()
+            ->assertDontSee('Admin Preview');
+
+        $freshAudit = $auditAsset->fresh();
+        $this->assertEquals(1, $freshAudit->views_count);
+        $this->assertEquals('iPhone (iOS)', $freshAudit->findings['last_visitor']['device']);
+        $this->assertEquals('Safari', $freshAudit->findings['last_visitor']['browser']);
+
+        $log = \App\Models\AgentActivity::where('category', 'engagement')->firstOrFail();
+        $this->assertStringContainsString('Prospect Opened Conversion & Tech Audit: Jaytees Women Clothes', $log->title);
+        $this->assertStringContainsString('Real prospect (+2348035550999)', $log->details);
+        $this->assertStringContainsString('iPhone (iOS)', $log->details);
+        $this->assertStringContainsString('Safari', $log->details);
+        $this->assertStringContainsString('IP ', $log->details);
+    }
 }
