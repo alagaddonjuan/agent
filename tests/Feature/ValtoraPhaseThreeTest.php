@@ -317,4 +317,96 @@ class ValtoraPhaseThreeTest extends TestCase
         $this->assertGreaterThan(0, ProspectAsset::where('tenant_id', $social->id)->where('variant', 'store_preview')->count());
         $this->assertGreaterThan(0, ProspectAsset::where('tenant_id', $social->id)->where('variant', 'tech_audit')->count());
     }
+
+    public function test_shopify_products_json_and_authentic_storefront_ui_render(): void
+    {
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+        $lead = Lead::create([
+            'tenant_id' => $social->id,
+            'name' => 'Russul Boutique',
+            'business_name' => 'Russul Boutique',
+            'phone' => '+2348035550911',
+            'city' => 'Lagos, Nigeria',
+            'website_url' => 'https://russul.ng',
+            'source' => 'google_places',
+            'stage' => 'discovered',
+        ]);
+
+        $shopifyHtml = '<html><head><meta name="description" content="Classic menswear & tailored shirts in Lagos."><img class="site-logo" src="//cdn.shopify.com/russul/logo.png" alt="Russul Logo"></head><body><script src="https://cdn.shopify.com/theme.js"></script><button>Add to Cart</button> ₦34,999</body></html>';
+
+        Http::fake([
+            'https://russul.ng/products.json*' => Http::response([
+                'products' => [
+                    [
+                        'title' => 'Classic Linen Shirt',
+                        'product_type' => 'Shirts',
+                        'variants' => [['price' => '34999.00']],
+                        'images' => [['src' => 'https://cdn.shopify.com/russul/linen-shirt.jpg']],
+                    ],
+                    [
+                        'title' => 'Tailored Chinos Navy',
+                        'product_type' => 'Trousers',
+                        'variants' => [['price' => '42000.00']],
+                        'images' => [['src' => 'https://cdn.shopify.com/russul/chinos.jpg']],
+                    ],
+                    [
+                        'title' => 'Oxford Loafers Black',
+                        'product_type' => 'Shoes',
+                        'variants' => [['price' => '68000.00']],
+                        'images' => [['src' => 'https://cdn.shopify.com/russul/loafers.jpg']],
+                    ],
+                ],
+            ], 200),
+            'russul.ng*' => Http::response($shopifyHtml, 200),
+        ]);
+
+        $asset = app(ProspectAnalyzerService::class)->buildAssetForLead($social, $lead);
+
+        $this->assertEquals('store_preview', $asset->variant);
+        $this->assertEquals('https://cdn.shopify.com/russul/logo.png', $asset->findings['store_logo']);
+        $this->assertCount(3, $asset->findings['products']);
+
+        $this->get('/p/' . $asset->token)
+            ->assertOk()
+            ->assertSee('Classic Linen Shirt')
+            ->assertSee('https://cdn.shopify.com/russul/linen-shirt.jpg', false)
+            ->assertSee('Tailored Chinos Navy')
+            ->assertSee('Oxford Loafers Black')
+            ->assertSee('Shop on WhatsApp')
+            ->assertSee('Dispute-Free')
+            ->assertSee('Every purchase is 100% protected by')
+            ->assertSee('Q4I Social Commerce Escrow');
+    }
+
+    public function test_woocommerce_and_dom_image_scraper_extract_real_photos_and_skip_icons(): void
+    {
+        $analyzer = app(ProspectAnalyzerService::class);
+
+        $domHtml = <<<HTML
+        <html><head><title>Lagos Kicks</title></head><body>
+          <img class="brand-logo" src="/images/logo.png" alt="Lagos Kicks Logo" width="200" height="80">
+          <img src="/icons/whatsapp.svg" alt="WhatsApp" width="24" height="24">
+          <div class="product-card">
+            <img src="/media/airforce1.jpg" alt="White Air Force 1" width="400" height="400">
+            <h3>White Air Force 1</h3>
+            <span>₦45,000</span>
+          </div>
+          <div class="product-card">
+            <img data-src="//cdn.lagoskicks.ng/media/dunk-low.jpg" alt="Panda Dunk Low" width="400" height="400">
+            <h3>Panda Dunk Low</h3>
+            <span>₦52,000</span>
+          </div>
+        </body></html>
+        HTML;
+
+        $res = $analyzer->inspectHtml($domHtml, 'https://lagoskicks.ng', 200, 320);
+
+        $this->assertEquals('https://lagoskicks.ng/images/logo.png', $res['store_logo']);
+        $this->assertTrue($res['has_products']);
+        $this->assertCount(2, $res['products']);
+        $this->assertEquals('https://lagoskicks.ng/media/airforce1.jpg', $res['products'][0]['image']);
+        $this->assertEquals('₦45,000', $res['products'][0]['price']);
+        $this->assertEquals('https://cdn.lagoskicks.ng/media/dunk-low.jpg', $res['products'][1]['image']);
+        $this->assertEquals('₦52,000', $res['products'][1]['price']);
+    }
 }

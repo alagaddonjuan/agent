@@ -227,14 +227,31 @@ class ProspectAnalyzerService
             $platform = 'Instagram';
         }
 
-        // 2) Product detection & extraction
+        // 2) Store logo & description extraction
+        $storeLogo = null;
+        if (preg_match('/<img[^>]+(?:class|id|alt)=["\'][^"\']*logo[^"\']*["\'][^>]*src=["\']([^"\']+)["\']/i', $raw, $lgM)) {
+            $storeLogo = $this->resolveUrl(html_entity_decode($lgM[1]), $url);
+        } elseif (preg_match('/<img[^>]+src=["\']([^"\']+)["\'][^>]+(?:class|id|alt)=["\'][^"\']*logo[^"\']*["\']/i', $raw, $lgM2)) {
+            $storeLogo = $this->resolveUrl(html_entity_decode($lgM2[1]), $url);
+        } elseif (preg_match('/<link[^>]+rel=["\'](?:apple-touch-icon|shortcut icon|icon)["\'][^>]+href=["\']([^"\']+)["\']/i', $raw, $icM)) {
+            $storeLogo = $this->resolveUrl(html_entity_decode($icM[1]), $url);
+        }
+
+        $storeDescription = null;
+        if (preg_match('/<meta[^>]+name=["\']description["\'][^>]+content=["\']([^"\']+)["\']/i', $raw, $descM)) {
+            $storeDescription = mb_substr(trim(html_entity_decode($descM[1])), 0, 165);
+        } elseif (preg_match('/<meta[^>]+property=["\']og:description["\'][^>]+content=["\']([^"\']+)["\']/i', $raw, $ogDescM)) {
+            $storeDescription = mb_substr(trim(html_entity_decode($ogDescM[1])), 0, 165);
+        }
+
+        // 3) Product detection & multi-strategy extraction (JSON-LD -> DOM images -> OpenGraph)
         $products = [];
         $hasSchemaProduct = str_contains($lower, '"@type":"product"') || str_contains($lower, '"@type": "product"');
         $hasPrice = preg_match('/(?:₦|ngn|ghs|\$|£)\s?\d[\d,\.]*/iu', $raw) === 1;
         $hasCart = str_contains($lower, 'add to cart') || str_contains($lower, 'buy now') || str_contains($lower, 'add-to-cart');
         $hasProducts = $hasSchemaProduct || ($hasPrice && $hasCart) || ($hasPrice && strlen($raw) > 500 && str_contains($lower, 'shop'));
 
-        // Extract products from JSON-LD if available
+        // Strategy A: JSON-LD Product schema
         if (preg_match_all('/<script[^>]*type=["\']application\/ld\+json["\'][^>]*>(.*?)<\/script>/is', $raw, $ldMatches)) {
             foreach ($ldMatches[1] as $jsonBlob) {
                 $decoded = json_decode(trim($jsonBlob), true);
@@ -259,24 +276,52 @@ class ProspectAnalyzerService
                     $products[] = [
                         'title' => mb_substr($title, 0, 64),
                         'price' => $offerPrice !== null ? ($offerCurr . ' ' . number_format((float) $offerPrice, 0)) : 'Escrow Ready',
-                        'image' => is_string($img) && str_starts_with($img, 'http') ? $img : null,
+                        'image' => is_string($img) ? $this->resolveUrl($img, $url) : null,
                     ];
-                    if (count($products) >= 3) {
+                    if (count($products) >= 6) {
                         break 2;
                     }
                 }
             }
         }
 
-        // OpenGraph fallback card if products detected via price/cart
+        // Strategy B: Real DOM product card photo scraper (captures product grids on any store!)
+        if (count($products) < 6 && strlen($raw) > 300) {
+            $domProducts = $this->extractProductsFromDom($raw, $url);
+            $seenImages = array_filter(array_column($products, 'image'));
+            $seenTitles = array_map('strtolower', array_column($products, 'title'));
+            foreach ($domProducts as $dp) {
+                if (count($products) >= 6) {
+                    break;
+                }
+                if ($dp['image'] && in_array($dp['image'], $seenImages, true)) {
+                    continue;
+                }
+                if (in_array(strtolower($dp['title']), $seenTitles, true)) {
+                    continue;
+                }
+                $products[] = $dp;
+                if ($dp['image']) {
+                    $seenImages[] = $dp['image'];
+                }
+                $seenTitles[] = strtolower($dp['title']);
+                $hasProducts = true;
+            }
+        }
+
+        // Strategy C: OpenGraph fallback card (avoid using raw logo/banner if better images already found)
         if (empty($products) && $hasProducts) {
             preg_match('/property=["\']og:title["\'][^>]*content=["\']([^"\']+)["\']/i', $raw, $ogT);
             preg_match('/property=["\']og:image["\'][^>]*content=["\']([^"\']+)["\']/i', $raw, $ogI);
             preg_match('/(?:₦|NGN|GHS|\$|£)\s?\d[\d,\.]*/iu', $raw, $prM);
+            $ogImgResolved = isset($ogI[1]) ? $this->resolveUrl(html_entity_decode($ogI[1]), $url) : null;
+            if (!$storeLogo && $ogImgResolved) {
+                $storeLogo = $ogImgResolved;
+            }
             $products[] = [
                 'title' => mb_substr(html_entity_decode(trim($ogT[1] ?? 'Featured Item')), 0, 64),
                 'price' => isset($prM[0]) ? trim($prM[0]) : 'Escrow Ready',
-                'image' => isset($ogI[1]) && str_starts_with($ogI[1], 'http') ? $ogI[1] : null,
+                'image' => $ogImgResolved,
             ];
         }
 
@@ -402,6 +447,8 @@ class ProspectAnalyzerService
         return [
             'platform' => $platform,
             'domain' => $domain,
+            'store_logo' => $storeLogo,
+            'store_description' => $storeDescription,
             'has_products' => $hasProducts,
             'products' => $products,
             'gaps' => array_slice($gaps, 0, 5),
@@ -409,6 +456,237 @@ class ProspectAnalyzerService
             'http_status' => $statusCode,
             'load_ms' => $loadMs,
         ];
+    }
+
+    /**
+     * Resolve relative, protocol-relative, or absolute image URLs cleanly while skipping data/svg/pixels.
+     */
+    public function resolveUrl(?string $src, ?string $baseUrl): ?string
+    {
+        $src = trim((string) $src);
+        if ($src === '' || str_starts_with(strtolower($src), 'data:') || str_contains(strtolower($src), 'blank.gif')) {
+            return null;
+        }
+        if (str_starts_with($src, '//')) {
+            $src = 'https:' . $src;
+        } elseif (!preg_match('#^https?://#i', $src)) {
+            if (!filled($baseUrl)) {
+                return null;
+            }
+            $parts = parse_url(trim((string) $baseUrl));
+            $scheme = $parts['scheme'] ?? 'https';
+            $host = $parts['host'] ?? '';
+            if ($host === '') {
+                return null;
+            }
+            $src = $scheme . '://' . $host . '/' . ltrim($src, '/');
+        }
+        if (preg_match('/\.svg(?:\?|$)/i', $src)) {
+            return null;
+        }
+
+        return filter_var($src, FILTER_VALIDATE_URL) ? $src : null;
+    }
+
+    /**
+     * Pull up to 6 real products & high-res photos directly from a Shopify store's public /products.json endpoint.
+     */
+    protected function fetchShopifyProducts(string $baseUrl): array
+    {
+        $parts = parse_url(trim($baseUrl));
+        $host = $parts['host'] ?? '';
+        if ($host === '') {
+            return [];
+        }
+        $endpoint = 'https://' . $host . '/products.json?limit=6';
+        if (!$this->isSafePublicUrl($endpoint)) {
+            return [];
+        }
+
+        try {
+            $res = Http::timeout(4)->connectTimeout(3)
+                ->withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; Q4IGrowthBot/1.0; +https://q4iltd.com)'])
+                ->get($endpoint);
+            if (!$res->successful()) {
+                return [];
+            }
+            $list = $res->json('products');
+            if (!is_array($list)) {
+                return [];
+            }
+
+            $out = [];
+            foreach (array_slice($list, 0, 6) as $prod) {
+                $title = trim((string) ($prod['title'] ?? ''));
+                $rawImg = $prod['images'][0]['src'] ?? null;
+                $rawPrice = $prod['variants'][0]['price'] ?? null;
+                if ($title === '') {
+                    continue;
+                }
+                $out[] = [
+                    'title' => mb_substr($title, 0, 64),
+                    'price' => is_numeric($rawPrice) ? ('₦' . number_format((float) $rawPrice, 0)) : 'Escrow Ready',
+                    'image' => $this->resolveUrl(is_string($rawImg) ? $rawImg : null, $baseUrl),
+                    'category' => trim((string) ($prod['product_type'] ?? '')) ?: null,
+                ];
+            }
+
+            return $out;
+        } catch (Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * Pull up to 6 real products & photos directly from a WooCommerce store's public Store API.
+     */
+    protected function fetchWooProducts(string $baseUrl): array
+    {
+        $parts = parse_url(trim($baseUrl));
+        $host = $parts['host'] ?? '';
+        if ($host === '') {
+            return [];
+        }
+        $endpoint = 'https://' . $host . '/wp-json/wc/store/v1/products?per_page=6';
+        if (!$this->isSafePublicUrl($endpoint)) {
+            return [];
+        }
+
+        try {
+            $res = Http::timeout(4)->connectTimeout(3)
+                ->withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; Q4IGrowthBot/1.0; +https://q4iltd.com)'])
+                ->get($endpoint);
+            if (!$res->successful()) {
+                return [];
+            }
+            $list = $res->json();
+            if (!is_array($list)) {
+                return [];
+            }
+
+            $out = [];
+            foreach (array_slice($list, 0, 6) as $prod) {
+                if (!is_array($prod)) {
+                    continue;
+                }
+                $title = html_entity_decode(trim((string) ($prod['name'] ?? '')));
+                $rawImg = $prod['images'][0]['src'] ?? null;
+                $minorUnit = (int) ($prod['prices']['currency_minor_unit'] ?? 2);
+                $rawPrice = $prod['prices']['price'] ?? null;
+                $sym = (string) ($prod['prices']['currency_symbol'] ?? '₦');
+                if ($title === '') {
+                    continue;
+                }
+                $priceFormatted = is_numeric($rawPrice)
+                    ? ($sym . number_format(((float) $rawPrice) / (10 ** $minorUnit), 0))
+                    : 'Escrow Ready';
+                $out[] = [
+                    'title' => mb_substr($title, 0, 64),
+                    'price' => $priceFormatted,
+                    'image' => $this->resolveUrl(is_string($rawImg) ? $rawImg : null, $baseUrl),
+                    'category' => trim((string) ($prod['categories'][0]['name'] ?? '')) ?: null,
+                ];
+            }
+
+            return $out;
+        } catch (Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * Extract real product images, titles & prices directly from page DOM while skipping logos/icons/badges.
+     */
+    protected function extractProductsFromDom(string $html, ?string $baseUrl): array
+    {
+        $prev = libxml_use_internal_errors(true);
+        $dom = new \DOMDocument();
+        $loaded = @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $html, LIBXML_NOERROR | LIBXML_NOWARNING);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prev);
+
+        if (!$loaded) {
+            return [];
+        }
+
+        $skipWords = ['logo', 'icon', 'spinner', 'loader', 'avatar', 'flag', 'badge', 'payment', 'visa', 'mastercard', 'facebook', 'instagram', 'twitter', 'whatsapp', 'pixel', 'placeholder', 'arrow', 'emoji'];
+        $results = [];
+        $seenUrls = [];
+
+        foreach ($dom->getElementsByTagName('img') as $img) {
+            if (count($results) >= 6) {
+                break;
+            }
+            $rawSrc = $img->getAttribute('data-src')
+                ?: ($img->getAttribute('data-lazy-src') ?: $img->getAttribute('src'));
+
+            if ((!$rawSrc || str_starts_with(strtolower($rawSrc), 'data:')) && $img->getAttribute('srcset')) {
+                $firstSet = trim(explode(',', $img->getAttribute('srcset'))[0] ?? '');
+                $rawSrc = trim(explode(' ', $firstSet)[0] ?? '');
+            }
+
+            $resolved = $this->resolveUrl($rawSrc, $baseUrl);
+            if (!$resolved || isset($seenUrls[$resolved])) {
+                continue;
+            }
+
+            $metaStr = strtolower($resolved . ' ' . $img->getAttribute('alt') . ' ' . $img->getAttribute('class'));
+            $skip = false;
+            foreach ($skipWords as $sw) {
+                if (str_contains($metaStr, $sw)) {
+                    $skip = true;
+                    break;
+                }
+            }
+            if ($skip) {
+                continue;
+            }
+
+            // Ignore tiny explicit thumbnails/icons
+            $w = (int) $img->getAttribute('width');
+            $h = (int) $img->getAttribute('height');
+            if (($w > 0 && $w < 100) || ($h > 0 && $h < 100)) {
+                continue;
+            }
+
+            // Walk up up to 3 parent containers to grab nearby product title & price
+            $title = trim(html_entity_decode($img->getAttribute('alt')));
+            $price = null;
+            $node = $img->parentNode;
+            for ($depth = 0; $depth < 3 && $node; $depth++) {
+                $text = trim(preg_replace('/\s+/', ' ', (string) $node->textContent) ?? '');
+                if (!$price && strlen($text) <= 420 && preg_match('/(?:₦|NGN|GHS|\$|£)\s?\d[\d,\.]*/iu', $text, $pm)) {
+                    $price = trim($pm[0]);
+                }
+                if ($title === '' && $node instanceof \DOMElement) {
+                    foreach (['h3', 'h2', 'h4', 'a'] as $tag) {
+                        $found = $node->getElementsByTagName($tag);
+                        if ($found->length > 0) {
+                            $candText = trim(preg_replace('/\s+/', ' ', (string) $found->item(0)->textContent) ?? '');
+                            if (strlen($candText) >= 3 && strlen($candText) <= 70) {
+                                $title = $candText;
+                                break;
+                            }
+                        }
+                    }
+                }
+                $node = $node->parentNode;
+            }
+
+            // Require either a nearby price or a meaningful product alt/title to avoid random banners
+            if ($price === null && strlen($title) < 4) {
+                continue;
+            }
+
+            $seenUrls[$resolved] = true;
+            $results[] = [
+                'title' => mb_substr($title !== '' ? $title : 'Featured Product', 0, 64),
+                'price' => $price ?: 'Escrow Ready',
+                'image' => $resolved,
+            ];
+        }
+
+        return $results;
     }
 
     /**
@@ -575,6 +853,22 @@ class ProspectAnalyzerService
                 $scan['status'] ?? null,
                 $scan['load_ms'] ?? null
             );
+
+            // Upgrade with real full product catalog + high-res photos for Shopify & WooCommerce stores
+            if (filled($lead->website_url) && count($analysis['products'] ?? []) < 4) {
+                $platformLower = strtolower((string) ($analysis['platform'] ?? ''));
+                $apiProducts = [];
+                if (str_contains($platformLower, 'shopify')) {
+                    $apiProducts = $this->fetchShopifyProducts((string) $lead->website_url);
+                } elseif (str_contains($platformLower, 'woocommerce')) {
+                    $apiProducts = $this->fetchWooProducts((string) $lead->website_url);
+                }
+                if (!empty($apiProducts)) {
+                    $analysis['products'] = $apiProducts;
+                    $analysis['has_products'] = true;
+                }
+            }
+
             $analysis['is_social'] = false;
             $analysis['social_handle'] = $lead->social_handle ?: null;
             $analysis['bio_summary'] = $lead->metadata['bio_summary'] ?? null;
@@ -624,6 +918,8 @@ class ProspectAnalyzerService
                 'bio_summary' => $analysis['bio_summary'] ?? null,
                 'platform' => $analysis['platform'],
                 'domain' => $analysis['domain'],
+                'store_logo' => $analysis['store_logo'] ?? null,
+                'store_description' => $analysis['store_description'] ?? null,
                 'has_products' => $analysis['has_products'],
                 'products' => $analysis['products'],
                 'gaps' => $analysis['gaps'],

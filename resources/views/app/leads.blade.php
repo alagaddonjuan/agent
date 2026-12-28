@@ -382,6 +382,11 @@
                       <a class="v-btn {{ $lead->latestAsset->isAudit() ? 'ghost' : 'success' }} xs" href="{{ $lead->latestAsset->publicUrl() }}" target="_blank" rel="noopener">
                         {{ $lead->latestAsset->isAudit() ? 'Audit (' . $lead->latestAsset->audit_score . ') ↗' : 'Preview ↗' }}
                       </a>
+                      <form method="POST" action="{{ route('app.leads.generate-asset', $lead) }}">
+                        @csrf
+                        <input type="hidden" name="variant" value="{{ $lead->latestAsset->variant }}">
+                        <button class="v-btn ghost xs" type="submit" title="Re-scrape photos &amp; rebuild preview">↻</button>
+                      </form>
                     @else
                       <form method="POST" action="{{ route('app.leads.generate-asset', $lead) }}">
                         @csrf
