@@ -385,6 +385,7 @@
                       <form method="POST" action="{{ route('app.leads.generate-asset', $lead) }}">
                         @csrf
                         <input type="hidden" name="variant" value="{{ $lead->latestAsset->variant }}">
+                        <input type="hidden" name="rebuild" value="1">
                         <button class="v-btn ghost xs" type="submit" title="Re-scrape photos &amp; rebuild preview">↻</button>
                       </form>
                     @else

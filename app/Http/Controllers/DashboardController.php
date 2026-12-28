@@ -386,8 +386,33 @@ class DashboardController extends Controller
             $forced = null;
         }
 
-        $asset = $analyzer->buildAssetForLead($tenant, $lead, $forced, null, true);
+        $isRebuild = $request->boolean('rebuild');
+        $existing = $isRebuild ? $lead->latestAsset : null;
+
+        $asset = $analyzer->buildAssetForLead($tenant, $lead, $forced, null, true, $existing);
         $copy = $analyzer->buildOutreachCopy($tenant, $lead, $asset);
+        $products = $asset->findings['products'] ?? [];
+        $photoCount = count(array_filter(array_column($products, 'image')));
+
+        if ($existing !== null) {
+            $pendingApproval = ApprovalItem::where('tenant_id', $tenant->id)
+                ->where('lead_id', $lead->id)
+                ->where('status', 'pending')
+                ->where('type', 'outbound_pitch')
+                ->latest()
+                ->first();
+
+            if ($pendingApproval) {
+                $pendingApproval->update([
+                    'title' => ($asset->isAudit() ? '[Track B · Audit] ' : '[Track A · Preview] ') . ($lead->business_name ?: $lead->name),
+                    'draft_content' => filled($lead->phone) ? $copy['sms'] : $copy['email_body'],
+                ]);
+            }
+
+            $label = $asset->isAudit() ? 'Conversion Audit' : 'Store Preview';
+
+            return back()->with('status', "Rebuilt {$label} ({$asset->publicUrl()}) — scraped {$photoCount} real product photo(s) from {$asset->source_platform}!");
+        }
 
         ApprovalItem::create([
             'tenant_id' => $tenant->id,
@@ -399,7 +424,7 @@ class DashboardController extends Controller
             'status' => 'pending',
         ]);
 
-        return back()->with('status', 'Built ' . ($asset->isAudit() ? 'Conversion Audit' : 'Store Preview') . " page ({$asset->publicUrl()}) and queued outreach draft!");
+        return back()->with('status', 'Built ' . ($asset->isAudit() ? 'Conversion Audit' : 'Store Preview') . " page ({$asset->publicUrl()}) — scraped {$photoCount} real product photo(s) and queued outreach draft!");
     }
 
     public function enrollLeadFollowup(Request $request, Lead $lead, FollowupEngineService $engine)

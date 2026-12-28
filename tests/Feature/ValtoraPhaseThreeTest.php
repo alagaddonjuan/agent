@@ -409,4 +409,200 @@ class ValtoraPhaseThreeTest extends TestCase
         $this->assertEquals('https://cdn.lagoskicks.ng/media/dunk-low.jpg', $res['products'][1]['image']);
         $this->assertEquals('₦52,000', $res['products'][1]['price']);
     }
+
+    public function test_shopify_width_placeholder_and_collections_all_fallbacks_and_logo_exclusion(): void
+    {
+        $analyzer = app(ProspectAnalyzerService::class);
+        $this->assertEquals(
+            'https://cdn.shopify.com/s/files/1/shirt_600x.jpg',
+            $analyzer->resolveUrl('//cdn.shopify.com/s/files/1/shirt_{width}x.jpg', 'https://russulboutique.com')
+        );
+        $this->assertEquals(
+            'https://cdn.shopify.com/s/files/1/chinos_600x.jpg',
+            $analyzer->resolveUrl('//cdn.shopify.com/s/files/1/chinos_%7Bwidth%7Dx.jpg', 'https://russulboutique.com')
+        );
+
+        // Generic homepage og:image logo must NOT be turned into a fake product card
+        $logoOnlyHtml = <<<HTML
+        <html><head>
+          <meta property="og:title" content="Russul Boutique- Classic mens online clothing store in Lagos,Nig">
+          <meta property="og:image" content="https://www.russulboutique.com/cdn/shop/files/russul_brand.png">
+        </head><body>
+          <script src="/cdn/shop/t/12/assets/theme.js"></script>
+          <button>Add to Cart</button> ₦34,999
+        </body></html>
+        HTML;
+
+        $inspected = $analyzer->inspectHtml($logoOnlyHtml, 'https://www.russulboutique.com', 200, 300);
+        $this->assertEquals('Shopify', $inspected['platform']);
+        $this->assertEquals('https://www.russulboutique.com/cdn/shop/files/russul_brand.png', $inspected['store_logo']);
+        $this->assertEmpty($inspected['products']);
+
+        // Fallback 1: root /products.json returns 404, /collections/all/products.json succeeds
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+        $lead1 = Lead::create([
+            'tenant_id' => $social->id,
+            'name' => 'Russul Boutique',
+            'business_name' => 'Russul Boutique',
+            'phone' => '+2348035550921',
+            'city' => 'Lagos, Nigeria',
+            'website_url' => 'https://russul-fallback1.ng',
+            'source' => 'google_places',
+            'stage' => 'discovered',
+        ]);
+
+        Http::fake([
+            'https://russul-fallback1.ng/products.json*' => Http::response([], 404),
+            'https://russul-fallback1.ng/collections/all/products.json*' => Http::response([
+                'products' => [
+                    [
+                        'title' => 'Executive White Shirt',
+                        'variants' => [['price' => '32000.00']],
+                        'images' => [['src' => 'https://cdn.shopify.com/russul/exec-shirt.jpg']],
+                    ],
+                    [
+                        'title' => 'Slim Fit Suit Charcoal',
+                        'variants' => [['price' => '125000.00']],
+                        'images' => [['src' => 'https://cdn.shopify.com/russul/suit.jpg']],
+                    ],
+                ],
+            ], 200),
+            'russul-fallback1.ng*' => Http::response($logoOnlyHtml, 200),
+        ]);
+
+        $asset1 = $analyzer->buildAssetForLead($social, $lead1);
+        $this->assertEquals('Shopify', $asset1->source_platform);
+        $this->assertCount(2, $asset1->findings['products']);
+        $this->assertEquals('Executive White Shirt', $asset1->findings['products'][0]['title']);
+
+        // Fallback 2: both JSON endpoints return 404, /collections/all HTML DOM fallback scrapes lazy {width} images
+        $lead2 = Lead::create([
+            'tenant_id' => $social->id,
+            'name' => 'Russul DOM Fallback',
+            'business_name' => 'Russul DOM Fallback',
+            'phone' => '+2348035550922',
+            'city' => 'Lagos, Nigeria',
+            'website_url' => 'https://russul-fallback2.ng',
+            'source' => 'google_places',
+            'stage' => 'discovered',
+        ]);
+
+        $collectionHtml = <<<HTML
+        <html><body>
+          <div class="grid__item product-card">
+            <img data-src="//cdn.shopify.com/s/files/1/polo_{width}x.jpg" alt="Pique Polo Navy">
+            <h3><a href="/products/pique-polo-navy">Pique Polo Navy</a></h3>
+            <span>₦28,500</span>
+          </div>
+          <div class="grid__item product-card">
+            <picture>
+              <source data-srcset="//cdn.shopify.com/s/files/1/trouser_400x.jpg 400w, //cdn.shopify.com/s/files/1/trouser_800x.jpg 800w">
+              <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="Pleated Trouser Grey">
+            </picture>
+            <h3><a href="/products/pleated-trouser-grey">Pleated Trouser Grey</a></h3>
+            <span>₦44,000</span>
+          </div>
+        </body></html>
+        HTML;
+
+        Http::fake([
+            '*/products.json*' => Http::response([], 404),
+            'https://russul-fallback2.ng/collections/all' => Http::response($collectionHtml, 200),
+            'https://www.russul-fallback2.ng/*' => Http::response([], 404),
+            'https://russul-fallback2.ng*' => Http::response($logoOnlyHtml, 200),
+        ]);
+
+        $asset2 = $analyzer->buildAssetForLead($social, $lead2);
+        $this->assertCount(2, $asset2->findings['products']);
+        $this->assertEquals('https://cdn.shopify.com/s/files/1/polo_600x.jpg', $asset2->findings['products'][0]['image']);
+        $this->assertEquals('https://cdn.shopify.com/s/files/1/trouser_800x.jpg', $asset2->findings['products'][1]['image']);
+    }
+
+    public function test_rebuild_updates_existing_asset_in_place_and_artisan_command_refreshes_by_token(): void
+    {
+        $admin = User::where('email', 'admin@q4iltd.com')->firstOrFail();
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+        $lead = Lead::create([
+            'tenant_id' => $social->id,
+            'name' => 'Russul Boutique',
+            'business_name' => 'Russul Boutique',
+            'phone' => '+2348035550933',
+            'city' => 'Lagos, Nigeria',
+            'website_url' => 'https://russul-rebuild.ng',
+            'source' => 'google_places',
+            'stage' => 'approval_pending',
+        ]);
+
+        $asset = ProspectAsset::create([
+            'tenant_id' => $social->id,
+            'lead_id' => $lead->id,
+            'token' => 'txjasx4d',
+            'variant' => 'store_preview',
+            'source_url' => 'https://russul-rebuild.ng',
+            'source_platform' => 'Shopify',
+            'audit_score' => 70,
+            'views_count' => 3,
+            'findings' => [
+                'platform' => 'Shopify',
+                'domain' => 'russul-rebuild.ng',
+                'has_products' => true,
+                'products' => [['title' => 'Old Logo Card', 'price' => '₦34,999', 'image' => 'https://old.example/logo.png']],
+                'gaps' => [],
+            ],
+        ]);
+
+        ApprovalItem::create([
+            'tenant_id' => $social->id,
+            'lead_id' => $lead->id,
+            'type' => 'outbound_pitch',
+            'channel' => 'sms',
+            'title' => '[Track A · Preview] Russul Boutique',
+            'draft_content' => 'Old draft',
+            'status' => 'pending',
+        ]);
+
+        Http::fake([
+            'https://russul-rebuild.ng/products.json*' => Http::response([
+                'products' => [
+                    [
+                        'title' => 'Italian Wool Suit',
+                        'variants' => [['price' => '180000.00']],
+                        'images' => [['src' => 'https://cdn.shopify.com/russul/wool-suit.jpg']],
+                    ],
+                    [
+                        'title' => 'Suede Penny Loafers',
+                        'variants' => [['price' => '75000.00']],
+                        'images' => [['src' => 'https://cdn.shopify.com/russul/suede-loafers.jpg']],
+                    ],
+                ],
+            ], 200),
+            'russul-rebuild.ng*' => Http::response('<html><head></head><body><script src="/cdn/shop/t/1/assets/theme.js"></script><button>Add to Cart</button> ₦180,000</body></html>', 200),
+        ]);
+
+        $this->actingAs($admin)->post('/app/tenant/switch', ['tenant_id' => $social->id]);
+
+        $this->actingAs($admin)
+            ->post("/app/leads/{$lead->id}/generate-asset", [
+                'variant' => 'store_preview',
+                'rebuild' => '1',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('status', fn ($msg) => str_contains($msg, '/p/txjasx4d') && str_contains($msg, '2 real product photo(s)'));
+
+        // Exact same token & view count preserved, zero duplicate assets/approvals created
+        $this->assertEquals(1, ProspectAsset::where('lead_id', $lead->id)->count());
+        $this->assertEquals(1, ApprovalItem::where('lead_id', $lead->id)->count());
+
+        $fresh = $asset->fresh();
+        $this->assertEquals('txjasx4d', $fresh->token);
+        $this->assertEquals(3, $fresh->views_count);
+        $this->assertCount(2, $fresh->findings['products']);
+        $this->assertEquals('Italian Wool Suit', $fresh->findings['products'][0]['title']);
+
+        // Artisan command refreshes single token cleanly in-place
+        $this->artisan('q4i:refresh-assets', ['--token' => 'txjasx4d'])
+            ->assertSuccessful()
+            ->expectsOutputToContain('txjasx4d')
+            ->expectsOutputToContain('Refreshed 1 prospect asset(s) in-place.');
+    }
 }

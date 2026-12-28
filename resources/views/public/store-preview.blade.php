@@ -51,8 +51,8 @@
     .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:20px}
     .p-card{background:var(--card);border:1px solid var(--border);border-radius:18px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 2px 8px rgba(15,23,42,.04);transition:transform .16s ease,box-shadow .16s ease}
     .p-card:hover{transform:translateY(-2px);box-shadow:0 12px 26px rgba(15,23,42,.08)}
-    .p-img{aspect-ratio:4/3;background:#F1F5F9;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
-    .p-img img{width:100%;height:100%;object-fit:cover;display:block}
+    .p-img{aspect-ratio:1/1;background:#F1F5F9;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
+    .p-img img{width:100%;height:100%;object-fit:cover;object-position:center top;display:block}
     .p-img-fallback{color:#64748B;font-size:12.5px;font-weight:600;text-align:center;padding:16px}
     .p-tag{position:absolute;top:10px;left:10px;background:rgba(15,23,42,.78);color:#fff;font-size:10.5px;font-weight:600;padding:4px 9px;border-radius:999px;backdrop-filter:blur(6px)}
     .p-body{padding:16px;display:flex;flex-direction:column;flex:1}

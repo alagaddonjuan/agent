@@ -13,6 +13,10 @@ use Throwable;
 
 class ProspectAnalyzerService
 {
+    private const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+    private const MAX_HTML_BYTES = 350000;
+
     public function __construct(
         protected Q4iSenderService $sender,
         protected GeminiAgentService $gemini
@@ -82,10 +86,10 @@ class ProspectAnalyzerService
     }
 
     /**
-     * Concurrently prefetch safe public websites for a batch of leads (strict 4s timeout each).
+     * Concurrently prefetch safe public websites for a batch of leads (strict 5s timeout each).
      *
      * @param  array<int, Lead>  $leads
-     * @return array<int, array{html: ?string, status: ?int, load_ms: ?int, error: ?string}>
+     * @return array<int, array{html: ?string, status: ?int, load_ms: ?int, effective_url: ?string, error: ?string}>
      */
     public function prefetchWebsitesBatch(array $leads): array
     {
@@ -107,11 +111,12 @@ class ProspectAnalyzerService
             $responses = Http::pool(function (Pool $pool) use ($targets) {
                 foreach ($targets as $leadId => $url) {
                     $pool->as((string) $leadId)
-                        ->timeout(4)
+                        ->timeout(5)
                         ->connectTimeout(3)
                         ->withHeaders([
-                            'User-Agent' => 'Mozilla/5.0 (compatible; Q4IGrowthBot/1.0; +https://q4iltd.com)',
-                            'Accept' => 'text/html,application/xhtml+xml',
+                            'User-Agent' => self::BROWSER_UA,
+                            'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                            'Accept-Language' => 'en-US,en;q=0.9',
                         ])
                         ->get($url);
                 }
@@ -122,9 +127,10 @@ class ProspectAnalyzerService
                 $res = $responses[(string) $leadId] ?? null;
                 if ($res instanceof Response) {
                     $out[$leadId] = [
-                        'html' => substr($res->body(), 0, 150000),
+                        'html' => substr($res->body(), 0, self::MAX_HTML_BYTES),
                         'status' => $res->status(),
                         'load_ms' => $elapsedMs,
+                        'effective_url' => (string) ($res->effectiveUri() ?: $url),
                         'error' => null,
                     ];
                 } else {
@@ -132,13 +138,14 @@ class ProspectAnalyzerService
                         'html' => null,
                         'status' => null,
                         'load_ms' => $elapsedMs,
+                        'effective_url' => $url,
                         'error' => $res instanceof Throwable ? $res->getMessage() : 'unreachable',
                     ];
                 }
             }
         } catch (Throwable $e) {
             foreach ($targets as $leadId => $url) {
-                $out[$leadId] = ['html' => null, 'status' => null, 'load_ms' => null, 'error' => $e->getMessage()];
+                $out[$leadId] = ['html' => null, 'status' => null, 'load_ms' => null, 'effective_url' => $url, 'error' => $e->getMessage()];
             }
         }
 
@@ -148,28 +155,30 @@ class ProspectAnalyzerService
     /**
      * Fetch a single lead's website safely.
      *
-     * @return array{html: ?string, status: ?int, load_ms: ?int, error: ?string}
+     * @return array{html: ?string, status: ?int, load_ms: ?int, effective_url: ?string, error: ?string}
      */
-    protected function fetchSingleWebsite(string $url): array
+    protected function fetchSingleWebsite(string $url, int $timeout = 7): array
     {
         if (!$this->isSafePublicUrl($url)) {
-            return ['html' => null, 'status' => null, 'load_ms' => null, 'error' => 'unsafe_or_missing_url'];
+            return ['html' => null, 'status' => null, 'load_ms' => null, 'effective_url' => null, 'error' => 'unsafe_or_missing_url'];
         }
 
         $start = microtime(true);
         try {
-            $res = Http::timeout(4)
-                ->connectTimeout(3)
+            $res = Http::timeout($timeout)
+                ->connectTimeout(4)
                 ->withHeaders([
-                    'User-Agent' => 'Mozilla/5.0 (compatible; Q4IGrowthBot/1.0; +https://q4iltd.com)',
-                    'Accept' => 'text/html,application/xhtml+xml',
+                    'User-Agent' => self::BROWSER_UA,
+                    'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                    'Accept-Language' => 'en-US,en;q=0.9',
                 ])
                 ->get($url);
 
             return [
-                'html' => substr($res->body(), 0, 150000),
+                'html' => substr($res->body(), 0, self::MAX_HTML_BYTES),
                 'status' => $res->status(),
                 'load_ms' => (int) round((microtime(true) - $start) * 1000),
+                'effective_url' => (string) ($res->effectiveUri() ?: $url),
                 'error' => null,
             ];
         } catch (Throwable $e) {
@@ -177,6 +186,7 @@ class ProspectAnalyzerService
                 'html' => null,
                 'status' => null,
                 'load_ms' => (int) round((microtime(true) - $start) * 1000),
+                'effective_url' => $url,
                 'error' => $e->getMessage(),
             ];
         }
@@ -211,7 +221,14 @@ class ProspectAnalyzerService
             $platform = 'Paystack Store';
         } elseif ($domain && str_contains($domain, 'flutterwave.com')) {
             $platform = 'Flutterwave Store';
-        } elseif (str_contains($lower, 'cdn.shopify.com') || str_contains($lower, 'shopify.theme')) {
+        } elseif (
+            str_contains($lower, 'cdn.shopify.com')
+            || str_contains($lower, 'shopify.theme')
+            || str_contains($lower, 'shopify.shop')
+            || str_contains($lower, 'myshopify.com')
+            || str_contains($lower, 'shopify-section')
+            || str_contains($lower, '/cdn/shop/')
+        ) {
             $platform = 'Shopify';
         } elseif (str_contains($lower, 'woocommerce') || str_contains($lower, 'wp-content/plugins/woocommerce')) {
             $platform = 'WooCommerce';
@@ -287,7 +304,7 @@ class ProspectAnalyzerService
 
         // Strategy B: Real DOM product card photo scraper (captures product grids on any store!)
         if (count($products) < 6 && strlen($raw) > 300) {
-            $domProducts = $this->extractProductsFromDom($raw, $url);
+            $domProducts = $this->extractProductsFromDom($raw, $url, $storeLogo);
             $seenImages = array_filter(array_column($products, 'image'));
             $seenTitles = array_map('strtolower', array_column($products, 'title'));
             foreach ($domProducts as $dp) {
@@ -309,7 +326,7 @@ class ProspectAnalyzerService
             }
         }
 
-        // Strategy C: OpenGraph fallback card (avoid using raw logo/banner if better images already found)
+        // Strategy C: OpenGraph fallback card (skip store logos & generic homepage titles!)
         if (empty($products) && $hasProducts) {
             preg_match('/property=["\']og:title["\'][^>]*content=["\']([^"\']+)["\']/i', $raw, $ogT);
             preg_match('/property=["\']og:image["\'][^>]*content=["\']([^"\']+)["\']/i', $raw, $ogI);
@@ -318,11 +335,26 @@ class ProspectAnalyzerService
             if (!$storeLogo && $ogImgResolved) {
                 $storeLogo = $ogImgResolved;
             }
-            $products[] = [
-                'title' => mb_substr(html_entity_decode(trim($ogT[1] ?? 'Featured Item')), 0, 64),
-                'price' => isset($prM[0]) ? trim($prM[0]) : 'Escrow Ready',
-                'image' => $ogImgResolved,
-            ];
+
+            $ogTitle = html_entity_decode(trim($ogT[1] ?? ''));
+            $ogTitleLower = strtolower($ogTitle);
+            $isLogoImage = $ogImgResolved && (
+                str_contains(strtolower($ogImgResolved), 'logo')
+                || $this->sameAssetUrl($ogImgResolved, $storeLogo)
+            );
+            $isGenericHomepage = $ogTitle === ''
+                || str_contains($ogTitleLower, 'online clothing store')
+                || str_contains($ogTitleLower, 'online store')
+                || str_contains($ogTitleLower, 'official website')
+                || str_starts_with($ogTitleLower, 'home -');
+
+            if (!$isLogoImage && !$isGenericHomepage) {
+                $products[] = [
+                    'title' => mb_substr($ogTitle, 0, 64),
+                    'price' => isset($prM[0]) ? trim($prM[0]) : 'Escrow Ready',
+                    'image' => $ogImgResolved,
+                ];
+            }
         }
 
         // 3) Real Conversion & Technical Audit scoring
@@ -459,7 +491,7 @@ class ProspectAnalyzerService
     }
 
     /**
-     * Resolve relative, protocol-relative, or absolute image URLs cleanly while skipping data/svg/pixels.
+     * Resolve relative, protocol-relative, Shopify {width}, or absolute image URLs cleanly.
      */
     public function resolveUrl(?string $src, ?string $baseUrl): ?string
     {
@@ -467,6 +499,10 @@ class ProspectAnalyzerService
         if ($src === '' || str_starts_with(strtolower($src), 'data:') || str_contains(strtolower($src), 'blank.gif')) {
             return null;
         }
+        // Replace Shopify responsive lazy-image placeholders before URL validation
+        $src = str_ireplace(['{width}', '%7bwidth%7d'], '600', $src);
+        $src = preg_replace('/\s+/', '%20', $src) ?? $src;
+
         if (str_starts_with($src, '//')) {
             $src = 'https:' . $src;
         } elseif (!preg_match('#^https?://#i', $src)) {
@@ -489,52 +525,220 @@ class ProspectAnalyzerService
     }
 
     /**
-     * Pull up to 6 real products & high-res photos directly from a Shopify store's public /products.json endpoint.
+     * Compare two URLs ignoring query string parameters (e.g. ?v=123).
      */
-    protected function fetchShopifyProducts(string $baseUrl): array
+    protected function sameAssetUrl(?string $a, ?string $b): bool
     {
-        $parts = parse_url(trim($baseUrl));
-        $host = $parts['host'] ?? '';
+        if (!filled($a) || !filled($b)) {
+            return false;
+        }
+        $strip = fn (string $u): string => strtolower((string) preg_replace('/\?.*$/', '', trim($u)));
+
+        return $strip((string) $a) === $strip((string) $b);
+    }
+
+    /**
+     * Pick a crisp mid/high-res URL from an HTML srcset string (last entry <= 1000w, else last overall).
+     */
+    protected function pickSrcsetUrl(string $srcset): ?string
+    {
+        $candidates = [];
+        foreach (explode(',', $srcset) as $entry) {
+            $entry = trim($entry);
+            if ($entry === '') {
+                continue;
+            }
+            $parts = preg_split('/\s+/', $entry) ?: [];
+            $url = $parts[0] ?? '';
+            if ($url === '' || str_starts_with(strtolower($url), 'data:')) {
+                continue;
+            }
+            $width = 0;
+            if (isset($parts[1]) && preg_match('/^(\d+)w$/i', $parts[1], $wm)) {
+                $width = (int) $wm[1];
+            }
+            $candidates[] = ['url' => $url, 'width' => $width];
+        }
+
+        if (empty($candidates)) {
+            return null;
+        }
+
+        $best = null;
+        foreach ($candidates as $c) {
+            if ($c['width'] > 0 && $c['width'] <= 1000) {
+                $best = $c['url'];
+            }
+        }
+
+        return $best ?: $candidates[count($candidates) - 1]['url'];
+    }
+
+    /**
+     * Detect currency symbol from store HTML (defaults to ₦ for Nigerian pilot stores).
+     */
+    protected function detectCurrencySymbol(string $html): string
+    {
+        if ($html === '') {
+            return '₦';
+        }
+        if (str_contains($html, '₦') || preg_match('/\b(NGN|Nigeria|Lagos|Abuja|Port Harcourt)\b/i', $html)) {
+            return '₦';
+        }
+        if (preg_match('/(GH₵|\bGHS\b|Accra|Ghana)/iu', $html)) {
+            return 'GHS ';
+        }
+        if (preg_match('/(£|\bGBP\b)/iu', $html)) {
+            return '£';
+        }
+        if (preg_match('/(\bUSD\b|US\$|\$\s?\d)/i', $html)) {
+            return '$';
+        }
+
+        return '₦';
+    }
+
+    /**
+     * Build candidate HTTPS origins (canonical host + www. fallback when absent).
+     *
+     * @return array<int, string>
+     */
+    protected function candidateOrigins(string $baseUrl): array
+    {
+        $host = strtolower((string) (parse_url(trim($baseUrl), PHP_URL_HOST) ?? ''));
         if ($host === '') {
             return [];
         }
-        $endpoint = 'https://' . $host . '/products.json?limit=6';
-        if (!$this->isSafePublicUrl($endpoint)) {
+
+        $origins = ['https://' . $host];
+        if (!str_starts_with($host, 'www.')) {
+            $origins[] = 'https://www.' . $host;
+        } else {
+            $origins[] = 'https://' . substr($host, 4);
+        }
+
+        return array_values(array_unique($origins));
+    }
+
+    /**
+     * Pull up to 6 real products & high-res photos directly from a Shopify store's public JSON endpoints,
+     * falling back to /collections/all HTML DOM scraping if /products.json is disabled.
+     */
+    protected function fetchShopifyProducts(string $baseUrl, ?string $currencySymbol = null, ?string $storeLogo = null): array
+    {
+        $origins = $this->candidateOrigins($baseUrl);
+        if (empty($origins)) {
             return [];
         }
 
-        try {
-            $res = Http::timeout(4)->connectTimeout(3)
-                ->withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; Q4IGrowthBot/1.0; +https://q4iltd.com)'])
-                ->get($endpoint);
-            if (!$res->successful()) {
-                return [];
-            }
-            $list = $res->json('products');
-            if (!is_array($list)) {
-                return [];
-            }
+        $sym = $currencySymbol ?: '₦';
+        $paths = ['/products.json?limit=6', '/collections/all/products.json?limit=6'];
 
-            $out = [];
-            foreach (array_slice($list, 0, 6) as $prod) {
-                $title = trim((string) ($prod['title'] ?? ''));
-                $rawImg = $prod['images'][0]['src'] ?? null;
-                $rawPrice = $prod['variants'][0]['price'] ?? null;
-                if ($title === '') {
+        foreach ($origins as $origin) {
+            foreach ($paths as $path) {
+                $endpoint = $origin . $path;
+                if (!$this->isSafePublicUrl($endpoint)) {
                     continue;
                 }
-                $out[] = [
-                    'title' => mb_substr($title, 0, 64),
-                    'price' => is_numeric($rawPrice) ? ('₦' . number_format((float) $rawPrice, 0)) : 'Escrow Ready',
-                    'image' => $this->resolveUrl(is_string($rawImg) ? $rawImg : null, $baseUrl),
-                    'category' => trim((string) ($prod['product_type'] ?? '')) ?: null,
-                ];
+
+                try {
+                    $res = Http::timeout(6)->connectTimeout(4)
+                        ->withHeaders([
+                            'User-Agent' => self::BROWSER_UA,
+                            'Accept' => 'application/json',
+                        ])
+                        ->get($endpoint);
+                    if (!$res->successful()) {
+                        continue;
+                    }
+                    $list = $res->json('products');
+                    if (!is_array($list) || empty($list)) {
+                        continue;
+                    }
+
+                    $withImage = [];
+                    $withoutImage = [];
+                    foreach ($list as $prod) {
+                        if (!is_array($prod)) {
+                            continue;
+                        }
+                        $title = trim((string) ($prod['title'] ?? ''));
+                        if ($title === '') {
+                            continue;
+                        }
+                        $rawImg = $prod['images'][0]['src'] ?? ($prod['image']['src'] ?? null);
+                        $img = $this->resolveUrl(is_string($rawImg) ? $rawImg : null, $origin);
+                        $rawPrice = $prod['variants'][0]['price'] ?? null;
+                        $item = [
+                            'title' => mb_substr($title, 0, 64),
+                            'price' => is_numeric($rawPrice) ? ($sym . number_format((float) $rawPrice, 0)) : 'Escrow Ready',
+                            'image' => $img,
+                            'category' => trim((string) ($prod['product_type'] ?? '')) ?: null,
+                        ];
+                        if ($img) {
+                            $withImage[] = $item;
+                        } else {
+                            $withoutImage[] = $item;
+                        }
+                    }
+
+                    $out = array_slice(array_merge($withImage, $withoutImage), 0, 6);
+                    if (!empty($out)) {
+                        return $out;
+                    }
+                } catch (Throwable) {
+                    continue;
+                }
+            }
+        }
+
+        // Fallback: scrape /collections/all HTML directly when Shopify JSON endpoints are disabled
+        $colUrl = $origins[0] . '/collections/all';
+        if ($this->isSafePublicUrl($colUrl)) {
+            $colPage = $this->fetchSingleWebsite($colUrl, 7);
+            if (!empty($colPage['html']) && ($colPage['status'] ?? 0) >= 200 && ($colPage['status'] ?? 0) < 400) {
+                $domItems = $this->extractProductsFromDom($colPage['html'], $colPage['effective_url'] ?: $colUrl, $storeLogo);
+                if (!empty($domItems)) {
+                    return $domItems;
+                }
+            }
+        }
+
+        return [];
+    }
+
+    /**
+     * Find a same-host catalog page URL (/shop, /store, /products, /collections/all) inside homepage HTML.
+     */
+    protected function discoverCatalogUrl(string $html, string $baseUrl): ?string
+    {
+        $baseHost = strtolower((string) (parse_url($baseUrl, PHP_URL_HOST) ?? ''));
+        if ($baseHost === '') {
+            return null;
+        }
+        $normalizedBaseHost = preg_replace('/^www\./', '', $baseHost) ?? $baseHost;
+
+        if (!preg_match_all('/<a[^>]+href=["\']([^"\']*(?:\/collections\/all|\/collections\/[^"\']+?|\/shop|\/store|\/products)\/?[^"\']*)["\']/i', $html, $matches)) {
+            return null;
+        }
+
+        foreach ($matches[1] as $href) {
+            $resolved = $this->resolveUrl(html_entity_decode($href), $baseUrl);
+            if (!$resolved || !$this->isSafePublicUrl($resolved)) {
+                continue;
+            }
+            $host = preg_replace('/^www\./', '', strtolower((string) (parse_url($resolved, PHP_URL_HOST) ?? ''))) ?? '';
+            if ($host !== $normalizedBaseHost) {
+                continue;
+            }
+            if (preg_match('/\.(?:jpg|jpeg|png|webp|css|js|pdf)(?:\?|$)/i', $resolved)) {
+                continue;
             }
 
-            return $out;
-        } catch (Throwable) {
-            return [];
+            return $resolved;
         }
+
+        return null;
     }
 
     /**
@@ -553,8 +757,11 @@ class ProspectAnalyzerService
         }
 
         try {
-            $res = Http::timeout(4)->connectTimeout(3)
-                ->withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; Q4IGrowthBot/1.0; +https://q4iltd.com)'])
+            $res = Http::timeout(6)->connectTimeout(4)
+                ->withHeaders([
+                    'User-Agent' => self::BROWSER_UA,
+                    'Accept' => 'application/json',
+                ])
                 ->get($endpoint);
             if (!$res->successful()) {
                 return [];
@@ -597,7 +804,7 @@ class ProspectAnalyzerService
     /**
      * Extract real product images, titles & prices directly from page DOM while skipping logos/icons/badges.
      */
-    protected function extractProductsFromDom(string $html, ?string $baseUrl): array
+    protected function extractProductsFromDom(string $html, ?string $baseUrl, ?string $storeLogo = null): array
     {
         $prev = libxml_use_internal_errors(true);
         $dom = new \DOMDocument();
@@ -618,15 +825,41 @@ class ProspectAnalyzerService
                 break;
             }
             $rawSrc = $img->getAttribute('data-src')
-                ?: ($img->getAttribute('data-lazy-src') ?: $img->getAttribute('src'));
+                ?: ($img->getAttribute('data-lazy-src')
+                    ?: ($img->getAttribute('data-original') ?: $img->getAttribute('src')));
 
-            if ((!$rawSrc || str_starts_with(strtolower($rawSrc), 'data:')) && $img->getAttribute('srcset')) {
-                $firstSet = trim(explode(',', $img->getAttribute('srcset'))[0] ?? '');
-                $rawSrc = trim(explode(' ', $firstSet)[0] ?? '');
+            if ((!$rawSrc || str_starts_with(strtolower(trim($rawSrc)), 'data:')) && $img->getAttribute('data-srcset')) {
+                $rawSrc = $this->pickSrcsetUrl($img->getAttribute('data-srcset'));
+            }
+            if ((!$rawSrc || str_starts_with(strtolower(trim($rawSrc)), 'data:')) && $img->getAttribute('srcset')) {
+                $rawSrc = $this->pickSrcsetUrl($img->getAttribute('srcset'));
+            }
+            if (!$rawSrc || str_starts_with(strtolower(trim($rawSrc)), 'data:')) {
+                // libxml2's HTML4 parser treats HTML5 <source> as non-void, nesting <img> inside <source>
+                $ancestor = $img->parentNode;
+                for ($up = 0; $up < 2 && $ancestor instanceof \DOMElement; $up++) {
+                    $tag = strtolower($ancestor->tagName);
+                    if ($tag === 'source') {
+                        $set = $ancestor->getAttribute('data-srcset') ?: $ancestor->getAttribute('srcset');
+                        if ($set && ($picked = $this->pickSrcsetUrl($set))) {
+                            $rawSrc = $picked;
+                            break;
+                        }
+                    } elseif ($tag === 'picture') {
+                        foreach ($ancestor->getElementsByTagName('source') as $source) {
+                            $set = $source->getAttribute('data-srcset') ?: $source->getAttribute('srcset');
+                            if ($set && ($picked = $this->pickSrcsetUrl($set))) {
+                                $rawSrc = $picked;
+                                break 2;
+                            }
+                        }
+                    }
+                    $ancestor = $ancestor->parentNode;
+                }
             }
 
             $resolved = $this->resolveUrl($rawSrc, $baseUrl);
-            if (!$resolved || isset($seenUrls[$resolved])) {
+            if (!$resolved || isset($seenUrls[$resolved]) || $this->sameAssetUrl($resolved, $storeLogo)) {
                 continue;
             }
 
@@ -642,35 +875,47 @@ class ProspectAnalyzerService
                 continue;
             }
 
-            // Ignore tiny explicit thumbnails/icons
-            $w = (int) $img->getAttribute('width');
-            $h = (int) $img->getAttribute('height');
-            if (($w > 0 && $w < 100) || ($h > 0 && $h < 100)) {
-                continue;
-            }
-
-            // Walk up up to 3 parent containers to grab nearby product title & price
+            // Walk up up to 5 parent containers to detect product card container, title & price
+            // (accommodates HTML5 <source> -> <picture> -> <a> -> .product-card nesting in libxml2)
             $title = trim(html_entity_decode($img->getAttribute('alt')));
             $price = null;
+            $inProductContainer = false;
             $node = $img->parentNode;
-            for ($depth = 0; $depth < 3 && $node; $depth++) {
+            for ($depth = 0; $depth < 5 && $node; $depth++) {
+                if ($node instanceof \DOMElement) {
+                    $cls = strtolower($node->getAttribute('class'));
+                    if (str_contains($cls, 'product') || str_contains($cls, 'grid__item') || str_contains($cls, 'card')) {
+                        $inProductContainer = true;
+                    }
+                }
                 $text = trim(preg_replace('/\s+/', ' ', (string) $node->textContent) ?? '');
-                if (!$price && strlen($text) <= 420 && preg_match('/(?:₦|NGN|GHS|\$|£)\s?\d[\d,\.]*/iu', $text, $pm)) {
+                if (!$price && strlen($text) <= 520 && preg_match('/(?:₦|NGN|GHS|\$|£)\s?\d[\d,\.]*/iu', $text, $pm)) {
                     $price = trim($pm[0]);
                 }
                 if ($title === '' && $node instanceof \DOMElement) {
-                    foreach (['h3', 'h2', 'h4', 'a'] as $tag) {
+                    foreach (['h2', 'h3', 'h4', 'a'] as $tag) {
                         $found = $node->getElementsByTagName($tag);
-                        if ($found->length > 0) {
-                            $candText = trim(preg_replace('/\s+/', ' ', (string) $found->item(0)->textContent) ?? '');
+                        foreach ($found as $el) {
+                            $href = strtolower($tag === 'a' ? $el->getAttribute('href') : '');
+                            if ($tag === 'a' && $href !== '' && !str_contains($href, '/product') && !str_contains($href, '/collections/') && $found->length > 1) {
+                                continue;
+                            }
+                            $candText = trim(preg_replace('/\s+/', ' ', (string) $el->textContent) ?? '');
                             if (strlen($candText) >= 3 && strlen($candText) <= 70) {
                                 $title = $candText;
-                                break;
+                                break 2;
                             }
                         }
                     }
                 }
                 $node = $node->parentNode;
+            }
+
+            // Ignore tiny explicit thumbnails/icons unless inside a known product card container
+            $w = (int) $img->getAttribute('width');
+            $h = (int) $img->getAttribute('height');
+            if (!$inProductContainer && (($w > 0 && $w < 100) || ($h > 0 && $h < 100))) {
+                continue;
             }
 
             // Require either a nearby price or a meaningful product alt/title to avoid random banners
@@ -826,14 +1071,15 @@ class ProspectAnalyzerService
     }
 
     /**
-     * Build & persist a Track A (store_preview) or Track B (tech_audit) ProspectAsset for a lead.
+     * Build & persist (or update in-place) a Track A (store_preview) or Track B (tech_audit) ProspectAsset for a lead.
      */
     public function buildAssetForLead(
         Tenant $tenant,
         Lead $lead,
         ?string $forcedVariant = null,
         ?array $prefetched = null,
-        bool $allowLiveSocialLookup = false
+        bool $allowLiveSocialLookup = false,
+        ?ProspectAsset $existingAsset = null
     ): ProspectAsset {
         $isSocialLead = $this->isSocialNetworkUrl($lead->website_url)
             || (!$lead->website_url && filled($lead->social_handle))
@@ -847,22 +1093,54 @@ class ProspectAnalyzerService
                 $scan = $this->fetchSingleWebsite((string) $lead->website_url);
             }
 
+            $rawHtml = (string) ($scan['html'] ?? '');
+            $effectiveUrl = filled($scan['effective_url'] ?? null)
+                ? (string) $scan['effective_url']
+                : $lead->website_url;
+
             $analysis = $this->inspectHtml(
-                $scan['html'] ?? null,
-                $lead->website_url,
+                $rawHtml !== '' ? $rawHtml : null,
+                $effectiveUrl,
                 $scan['status'] ?? null,
                 $scan['load_ms'] ?? null
             );
 
-            // Upgrade with real full product catalog + high-res photos for Shopify & WooCommerce stores
-            if (filled($lead->website_url) && count($analysis['products'] ?? []) < 4) {
+            // Upgrade with real full product catalog + high-res photos for Shopify, WooCommerce & catalog pages
+            if (filled($effectiveUrl) && count($analysis['products'] ?? []) < 4) {
                 $platformLower = strtolower((string) ($analysis['platform'] ?? ''));
+                $htmlLower = strtolower($rawHtml);
+                $currencySym = $this->detectCurrencySymbol($rawHtml);
                 $apiProducts = [];
-                if (str_contains($platformLower, 'shopify')) {
-                    $apiProducts = $this->fetchShopifyProducts((string) $lead->website_url);
-                } elseif (str_contains($platformLower, 'woocommerce')) {
-                    $apiProducts = $this->fetchWooProducts((string) $lead->website_url);
+
+                $looksShopify = str_contains($platformLower, 'shopify')
+                    || str_contains($htmlLower, 'shopify')
+                    || str_contains($htmlLower, '/cdn/shop/')
+                    || str_contains($htmlLower, '/products/');
+
+                if ($looksShopify) {
+                    $apiProducts = $this->fetchShopifyProducts((string) $effectiveUrl, $currencySym, $analysis['store_logo'] ?? null);
+                    if (!empty($apiProducts) && $analysis['platform'] === 'Website') {
+                        $analysis['platform'] = 'Shopify';
+                    }
                 }
+
+                if (empty($apiProducts) && (str_contains($platformLower, 'woocommerce') || str_contains($platformLower, 'wordpress'))) {
+                    $apiProducts = $this->fetchWooProducts((string) $effectiveUrl);
+                    if (!empty($apiProducts) && $analysis['platform'] === 'WordPress') {
+                        $analysis['platform'] = 'WooCommerce';
+                    }
+                }
+
+                if (empty($apiProducts) && count($analysis['products'] ?? []) < 2 && $rawHtml !== '') {
+                    $catalogUrl = $this->discoverCatalogUrl($rawHtml, (string) $effectiveUrl);
+                    if ($catalogUrl) {
+                        $catScan = $this->fetchSingleWebsite($catalogUrl, 6);
+                        if (!empty($catScan['html']) && ($catScan['status'] ?? 0) >= 200 && ($catScan['status'] ?? 0) < 400) {
+                            $apiProducts = $this->extractProductsFromDom($catScan['html'], $catScan['effective_url'] ?: $catalogUrl, $analysis['store_logo'] ?? null);
+                        }
+                    }
+                }
+
                 if (!empty($apiProducts)) {
                     $analysis['products'] = $apiProducts;
                     $analysis['has_products'] = true;
@@ -877,6 +1155,8 @@ class ProspectAnalyzerService
         $strategy = $tenant->effectiveOutreachStrategy();
         if (in_array($forcedVariant, ['store_preview', 'tech_audit'], true)) {
             $variant = $forcedVariant;
+        } elseif ($existingAsset !== null && in_array($existingAsset->variant, ['store_preview', 'tech_audit'], true)) {
+            $variant = $existingAsset->variant;
         } elseif (in_array($strategy, ['store_preview', 'tech_audit'], true)) {
             $variant = $strategy;
         } else {
@@ -894,20 +1174,12 @@ class ProspectAnalyzerService
             }
         }
 
-        $token = Str::lower(Str::random(8));
-        while (ProspectAsset::where('token', $token)->exists()) {
-            $token = Str::lower(Str::random(8));
-        }
-
         $biz = $lead->business_name ?: $lead->name;
         $summary = $variant === 'tech_audit'
             ? 'Flagged ' . count($analysis['gaps']) . " conversion & technical gaps on " . ($analysis['domain'] ?: $biz) . " (Score: {$analysis['audit_score']}/100)."
             : "Dedicated free {$tenant->name} preview page built for {$biz} ({$analysis['platform']} signal).";
 
-        $asset = ProspectAsset::create([
-            'tenant_id' => $tenant->id,
-            'lead_id' => $lead->id,
-            'token' => $token,
+        $payload = [
             'variant' => $variant,
             'source_url' => $lead->website_url,
             'source_platform' => $analysis['platform'],
@@ -927,7 +1199,22 @@ class ProspectAnalyzerService
                 'http_status' => $analysis['http_status'],
                 'summary' => $summary,
             ],
-        ]);
+        ];
+
+        if ($existingAsset !== null) {
+            $existingAsset->update($payload);
+            $asset = $existingAsset->fresh();
+        } else {
+            $token = Str::lower(Str::random(8));
+            while (ProspectAsset::where('token', $token)->exists()) {
+                $token = Str::lower(Str::random(8));
+            }
+            $asset = ProspectAsset::create(array_merge([
+                'tenant_id' => $tenant->id,
+                'lead_id' => $lead->id,
+                'token' => $token,
+            ], $payload));
+        }
 
         $lead->update(['outreach_variant' => $variant]);
 
