@@ -117,6 +117,11 @@ class ValtoraPhaseThreeTest extends TestCase
             ->assertOk()
             ->assertSee('kolainteriors.ng')
             ->assertSee('No Automated Checkout')
+            ->assertSee('svg', false)
+            ->assertSee('With Q4I')
+            ->assertSee('Checkout &amp; Trust', false)
+            ->assertSee('Local &amp; Worldwide Delivery', false)
+            ->assertDontSee('Shipbubble', false)
             ->assertDontSee('Gemini', false)
             ->assertDontSee('Valtora', false);
 
