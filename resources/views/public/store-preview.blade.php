@@ -98,7 +98,7 @@
             : [
                 ['title' => 'Featured Bestseller', 'price' => 'Escrow Ready', 'image' => null],
                 ['title' => 'Signature Collection', 'price' => 'Instant Checkout', 'image' => null],
-                ['title' => 'Express Bundle Offer', 'price' => 'Shipbubble Ready', 'image' => null],
+                ['title' => 'Express Bundle Offer', 'price' => 'Worldwide Delivery', 'image' => null],
               ];
     }
   @endphp
@@ -174,7 +174,7 @@
           <span class="chip">All {{ $isEventio ? 'Tickets' : 'Products' }} ({{ count($products) }})</span>
           <span class="chip green">{{ $isEventio ? '✓ RexPay Instant Checkout' : '✓ Q4I Escrow Protected' }}</span>
           @if(!$isEventio)
-            <span class="chip" style="background:#F8FAFC;color:#475569;border:1px solid var(--border)">🚚 Shipbubble Auto-Dispatch</span>
+            <span class="chip" style="background:#F8FAFC;color:#475569;border:1px solid var(--border)">🌍 Local &amp; Worldwide Delivery</span>
           @endif
         </div>
         <span style="font-size:12.5px;color:var(--mute)">Live storefront mockup · Ready to activate in 60s</span>

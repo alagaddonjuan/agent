@@ -1030,7 +1030,7 @@ class DashboardController extends Controller
 
         $sampleBody = $tenant->slug === 'eventio'
             ? "Hi Chidi,\n\nWe saw your upcoming event in Lagos and wanted to show you a cleaner way to sell tickets without chasing fake transfer screenshots on WhatsApp.\n\nWith Eventio, every buyer receives a unique signed QR ticket automatically after RexPay confirms cleared funds. Send us your event flyer on WhatsApp and we'll spin up a live preview page in 2 minutes."
-            : "Hi Chidinma,\n\nLove what you're building with ML Kicks Lagos! Instead of replying \"DM for price\" all day and risking rejected pay-on-delivery orders, Q4I Social Commerce gives you a free WhatsApp checkout store backed by Escrow Vault.\n\nBuyers pay upfront into the locked vault, Shipbubble dispatches automatically, and funds release within 24 hours after the buyer shares their 4-digit delivery PIN.\n\nReply with 2 product photos + prices on WhatsApp and we'll build your live sample storefront in 60 seconds.";
+            : "Hi Chidinma,\n\nLove what you're building with ML Kicks Lagos! Instead of replying \"DM for price\" all day and risking rejected pay-on-delivery orders, Q4I Social Commerce gives you a free WhatsApp checkout store backed by Escrow Vault.\n\nBuyers pay upfront into the locked vault, automated local & worldwide delivery kicks in, and funds release within 24 hours after the buyer shares their 4-digit delivery PIN.\n\nReply with 2 product photos + prices on WhatsApp and we'll build your live sample storefront in 60 seconds.";
 
         return view('emails.q4i-outreach', [
             'brandName' => 'Q4I Growth',
@@ -1065,7 +1065,7 @@ class DashboardController extends Controller
         } else {
             $body = $tenant->slug === 'eventio'
                 ? "Hi there,\n\nThis is a live preview of how Eventio outreach emails look inside Gmail and mobile mail apps.\n\nSend us your event flyer on WhatsApp and we'll build a live QR ticket page backed by RexPay in 2 minutes."
-                : "Hi there,\n\nThis is a live preview of how Q4I Social Commerce outreach emails look inside Gmail and mobile mail apps.\n\nBuyers pay upfront into the locked Q4I Escrow Vault, Shipbubble dispatches automatically, and funds release 24h after the buyer confirms their 4-digit PIN.";
+                : "Hi there,\n\nThis is a live preview of how Q4I Social Commerce outreach emails look inside Gmail and mobile mail apps.\n\nBuyers pay upfront into the locked Q4I Escrow Vault, automated local & worldwide delivery kicks in, and funds release 24h after the buyer confirms their 4-digit PIN.";
 
             $res = $sender->sendEmail(
                 toEmail: $data['email'],

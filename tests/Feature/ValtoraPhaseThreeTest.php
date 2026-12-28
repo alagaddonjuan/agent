@@ -605,4 +605,81 @@ class ValtoraPhaseThreeTest extends TestCase
             ->expectsOutputToContain('txjasx4d')
             ->expectsOutputToContain('Refreshed 1 prospect asset(s) in-place.');
     }
+
+    public function test_unpriced_category_tiles_do_not_block_products_json_and_shipbubble_is_replaced_by_worldwide_delivery(): void
+    {
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+        $lead = Lead::create([
+            'tenant_id' => $social->id,
+            'name' => 'Russul Boutique',
+            'business_name' => 'Russul Boutique',
+            'phone' => '+2348035550944',
+            'city' => 'Lagos, Nigeria',
+            'website_url' => 'https://russul-tiles.ng',
+            'source' => 'google_places',
+            'stage' => 'discovered',
+        ]);
+
+        // 4 unpriced ALL-CAPS category tiles + 2 priced shirts = 6 DOM items, but only 2 priced!
+        $homepageHtml = <<<HTML
+        <html><head>
+          <meta name="description" content="Russul boutique is the best classic mens online clothing store in Lagos, Nigeria. Our discount online shopping mall provides affordable Nigerian menswear for every occasion.">
+        </head><body>
+          <script src="/cdn/shop/t/1/assets/theme.js"></script>
+          <div class="product-card"><img src="/cdn/shop/wardrobe.jpg" alt="WARDROBE"></div>
+          <div class="product-card"><img src="/cdn/shop/shoes.jpg" alt="SHOES"></div>
+          <div class="product-card"><img src="/cdn/shop/shirts.jpg" alt="SHIRTS"></div>
+          <div class="product-card"><img src="/cdn/shop/accessories.jpg" alt="ACCESSORIES"></div>
+          <div class="product-card"><img src="/cdn/shop/shirt1.jpg" alt="PRL Check Blue"><span>₦34,999.00</span></div>
+          <div class="product-card"><img src="/cdn/shop/shirt2.jpg" alt="PRL Check Green"><span>₦34,999.00</span></div>
+          <button>Add to Cart</button>
+        </body></html>
+        HTML;
+
+        Http::fake([
+            'https://russul-tiles.ng/products.json*' => Http::response([
+                'products' => [
+                    ['title' => 'Linen Shirt White', 'variants' => [['price' => '34999.00']], 'images' => [['src' => 'https://cdn.shopify.com/r/1.jpg']]],
+                    ['title' => 'Tailored Chinos Khaki', 'variants' => [['price' => '42000.00']], 'images' => [['src' => 'https://cdn.shopify.com/r/2.jpg']]],
+                    ['title' => 'Oxford Shoe Brown', 'variants' => [['price' => '68000.00']], 'images' => [['src' => 'https://cdn.shopify.com/r/3.jpg']]],
+                    ['title' => 'Silk Tie Navy', 'variants' => [['price' => '18000.00']], 'images' => [['src' => 'https://cdn.shopify.com/r/4.jpg']]],
+                ],
+            ], 200),
+            'russul-tiles.ng*' => Http::response($homepageHtml, 200),
+        ]);
+
+        $analyzer = app(ProspectAnalyzerService::class);
+        $asset = $analyzer->buildAssetForLead($social, $lead);
+
+        // Must have upgraded via /products.json instead of stopping at the 6 DOM items (4 unpriced tiles)
+        $this->assertCount(4, $asset->findings['products']);
+        $this->assertEquals('Linen Shirt White', $asset->findings['products'][0]['title']);
+        $this->assertEquals('₦34,999', $asset->findings['products'][0]['price']);
+        // Description truncated at word boundary with ellipsis
+        $this->assertStringEndsWith('...', $asset->findings['store_description']);
+
+        // Storefront preview hides Shipbubble and promotes Local & Worldwide Delivery
+        $this->get('/p/' . $asset->token)
+            ->assertOk()
+            ->assertSee('Local &amp; Worldwide Delivery', false)
+            ->assertDontSee('Shipbubble', false);
+
+        // Outreach email highlights worldwide shipping and does not name Shipbubble
+        $copy = $analyzer->buildOutreachCopy($social, $lead, $asset);
+        $this->assertStringContainsStringIgnoringCase('worldwide', $copy['email_body']);
+        $this->assertStringNotContainsStringIgnoringCase('shipbubble', $copy['email_body']);
+
+        // AI Closer handles worldwide shipping question without naming Shipbubble
+        $conv = \App\Models\Conversation::create([
+            'tenant_id' => $social->id,
+            'lead_id' => $lead->id,
+            'channel' => 'whatsapp',
+            'status' => 'ai_active',
+        ]);
+        \App\Models\PlatformSetting::current()->update(['gemini_api_key' => null]);
+        $social->update(['gemini_api_key' => null]);
+        $reply = app(\App\Services\GeminiAgentService::class)->generateCloserReply($social, $lead, $conv, 'Can you ship internationally to UK buyers?');
+        $this->assertStringContainsStringIgnoringCase('worldwide', $reply['reply']);
+        $this->assertStringNotContainsStringIgnoringCase('shipbubble', $reply['reply']);
+    }
 }

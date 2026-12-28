@@ -53,7 +53,7 @@ class ValtoraSeeder extends Seeder
                 'ai_model_fast' => 'gemini-3.6-flash',
                 'ai_model_reasoning' => 'gemini-3.6-flash',
                 'product_brain' => [
-                    'positioning' => 'Sell on WhatsApp & Instagram. Get Paid Safely with Q4I Escrow Vault + Shipbubble auto-dispatch + 4-digit delivery PIN.',
+                    'positioning' => 'Sell on WhatsApp & Instagram. Get Paid Safely with Q4I Escrow Vault + automated local & worldwide delivery + 4-digit delivery PIN.',
                     'pricing' => '₦0 Monthly Fee · 1.5% Escrow Fee (completed orders only) · ₦50 Flat Payout to any Nigerian bank · 24h auto-release.',
                     'offer_hook' => 'Send 2 product photos + prices on WhatsApp — we build your live checkout storefront in 60 seconds.',
                     'icp' => 'Nigerian Instagram, TikTok, and WhatsApp SME vendors (fashion, hair/wigs, skincare, sneakers, gadgets, cakes/food) losing sales to "DM for price" friction, fake alerts, and pay-on-delivery cancellations.',
@@ -63,7 +63,8 @@ class ValtoraSeeder extends Seeder
                     'payout_terms' => 'Backed by CBN-regulated settlement partners (RexPay / 9PSB). Funds release automatically 24h after buyer confirms 4-digit PIN.',
                     'objections' => [
                         'fake_alerts' => 'Buyers pay into the locked Q4I Escrow Vault upfront — zero bank transfer screenshot scams.',
-                        'pod_distrust' => 'No more wasted dispatch rider fees from rejected pay-on-delivery orders. Shipbubble dispatches only after funds are locked.',
+                        'pod_distrust' => 'No more wasted dispatch fees from rejected pay-on-delivery orders. Local & international couriers dispatch only after funds are locked in escrow.',
+                        'worldwide_shipping' => 'Ship seamlessly across Nigeria and internationally to buyers in the UK, US, Europe, and worldwide — all backed by Q4I Escrow Vault.',
                         'bvn_kyc' => 'BVN is strictly used to match your payout bank account name under CBN/9PSB rules so your vault stays protected.',
                         'cost' => 'Zero monthly subscription. You pay ₦0 unless you complete a sale (1.5% escrow + ₦50 flat payout).',
                     ],
@@ -259,7 +260,7 @@ class ValtoraSeeder extends Seeder
                 'tenant_id' => $social->id,
                 'direction' => 'outbound',
                 'sender_type' => 'ai_agent',
-                'body' => "Zero fake alerts, Chidinma! Buyers pay into the **Q4I Escrow Vault** upfront (CBN-regulated partners RexPay/9PSB). Funds stay locked until Shipbubble delivers and the buyer shares their **4-digit PIN** — then money releases to you in 24h (₦50 flat payout). Ready to test your free store?",
+                'body' => "Zero fake alerts, Chidinma! Buyers pay into the **Q4I Escrow Vault** upfront (CBN-regulated partners RexPay/9PSB). Funds stay locked until delivery is confirmed (locally or worldwide) and the buyer shares their **4-digit PIN** — then money releases to you in 24h (₦50 flat payout). Ready to test your free store?",
                 'ai_metadata' => ['model' => 'gemini-3.6-flash', 'sandbox_mode' => true, 'intent' => 'objection_handling', 'detected_objection' => 'trust_and_fake_alerts'],
                 'delivery_status' => 'delivered',
                 'created_at' => now()->subMinutes(21),

@@ -534,7 +534,7 @@ class GeminiAgentService
             }
 
             return match ($stepNumber) {
-                1 => "Hi {$greeting},\n\nFollowing up on how Q4I Social Commerce helps brands like {$biz} turn WhatsApp and Instagram DMs into instant, Escrow-protected orders — with zero monthly subscription.\n\nHow it works:\n1. Buyers pay upfront into the locked Q4I Escrow Vault (zero fake transfer screenshots).\n2. Shipbubble dispatches automatically so you stop paying riders for rejected pay-on-delivery orders.\n3. Funds release straight to your bank 24 hours after the buyer confirms their 4-digit delivery PIN.\n\nPricing: ₦0/month · 1.5% escrow fee on completed sales only · ₦50 flat payout.\n\nOpen your free storefront here: {$onboardingUrl}",
+                1 => "Hi {$greeting},\n\nFollowing up on how Q4I Social Commerce helps brands like {$biz} turn WhatsApp and Instagram DMs into instant, Escrow-protected orders — with zero monthly subscription.\n\nHow it works:\n1. Buyers pay upfront into the locked Q4I Escrow Vault (zero fake transfer screenshots).\n2. Automated local & worldwide delivery dispatches only after payment clears — ship across Nigeria or internationally without losing money on rejected POD orders.\n3. Funds release straight to your bank 24 hours after the buyer confirms their 4-digit delivery PIN.\n\nPricing: ₦0/month · 1.5% escrow fee on completed sales only · ₦50 flat payout.\n\nOpen your free storefront here: {$onboardingUrl}",
                 2 => "Hi {$greeting},\n\nMost vendors we speak with lose real sales every week to \"DM for price\" drop-off, fake alerts, and buyers rejecting orders on delivery. Q4I Social Commerce fixes all three with a single WhatsApp checkout link backed by CBN-regulated settlement partners.\n\nThere is no monthly fee — you only pay 1.5% on completed sales and ₦50 flat payout. Launch your free link in 60 seconds: {$onboardingUrl}",
                 default => "Hi {$greeting},\n\nLast quick bump so we don't clutter your inbox. Whenever you're ready to protect {$biz} orders from fake alerts and automate dispatch, your free Q4I Escrow storefront is waiting here: {$onboardingUrl}\n\nReply anytime if you'd like us to build a quick sample store for you.",
             };
@@ -552,7 +552,7 @@ class GeminiAgentService
         return match ($stepNumber) {
             1 => "Quick follow-up {$greeting}! Drop 2 product photos + prices here and I'll build a free Q4I Escrow sample storefront for you to test.",
             2 => "Stop chasing 'DM for price' & rejected POD orders — buyers pay upfront into Escrow Vault (₦0/mo, 1.5% fee, ₦50 payout) and funds unlock 24h after their 4-digit PIN. Start free: {$onboardingUrl}",
-            default => "Last quick bump, {$greeting}! Reply YES anytime you want to protect orders from fake alerts & automate Shipbubble dispatch.",
+            default => "Last quick bump, {$greeting}! Reply YES anytime you want to protect orders from fake alerts & unlock automated local & worldwide delivery.",
         };
     }
 
@@ -581,7 +581,7 @@ class GeminiAgentService
             . "Replying \"DM for price\" all day, checking fake transfer alerts, and paying riders for rejected pay-on-delivery orders eats directly into your margins. Q4I Social Commerce turns your social traffic into Escrow-protected sales automatically.\n\n"
             . "What you get free:\n"
             . "• Locked Q4I Escrow Vault: Buyers pay upfront before dispatch (zero fake alerts).\n"
-            . "• Shipbubble Auto-Dispatch: Riders move only on funded orders.\n"
+            . "• Automated Local & Worldwide Delivery: Ship across Nigeria or anywhere in the world only after orders are funded.\n"
             . "• Transparent pricing: ₦0 monthly fee · 1.5% escrow on completed sales only · ₦50 flat payout to any Nigerian bank (24h auto-release after 4-digit delivery PIN).\n\n"
             . "Create your free checkout storefront in 60 seconds: {$url}\n\n"
             . "Or tap WhatsApp below with 2 product photos + prices and we'll set up a live sample store for {$biz}.";
@@ -719,7 +719,8 @@ class GeminiAgentService
             . 'ICP: ' . ($brain['icp'] ?? '') . "\n"
             . 'Tone: ' . ($brain['tone'] ?? 'Warm, direct, Nigerian-aware, zero corporate fluff.') . "\n"
             . 'Grade leads A (strong immediate fit), B (moderate fit), or C (weak/unclear fit). '
-            . 'Draft a crisp SMS-ready outreach pitch STRICTLY under 105 pure ASCII characters (use N instead of Naira symbol, - instead of em-dash, zero emojis, never repeat the business name twice, never say reply here), plus a short wa_prefill_text message.';
+            . 'Draft a crisp SMS-ready outreach pitch STRICTLY under 105 pure ASCII characters (use N instead of Naira symbol, - instead of em-dash, zero emojis, never repeat the business name twice, never say reply here), plus a short wa_prefill_text message. '
+            . 'Never name third-party logistics/courier vendors (such as Shipbubble) in outbound copy or replies unless specifically asked; highlight Q4I\'s built-in automated local & worldwide shipping (Nigeria + international delivery worldwide) instead.';
     }
 
     protected function buildCloserSystemInstruction(Tenant $tenant, array $brain, Lead $lead): string
@@ -734,7 +735,8 @@ class GeminiAgentService
             . 'Tone: ' . ($brain['tone'] ?? 'Friendly, concise, confident Nigerian business tone (match Pidgin lightly if the prospect uses it).') . "\n"
             . "Objection Playbook: {$objections}\n"
             . "Prospect: {$lead->name} ({$lead->business_name}) | Stage: {$lead->stage} | City: {$lead->city}\n"
-            . 'Rules: Keep WhatsApp replies under 75 words, use short readable lines, never invent discounts, and set should_escalate=true ONLY if they ask for a human rep, report a legal/compliance dispute, or request custom enterprise/bulk pricing.';
+            . 'Rules: Keep WhatsApp replies under 75 words, use short readable lines, never invent discounts, and set should_escalate=true ONLY if they ask for a human rep, report a legal/compliance dispute, or request custom enterprise/bulk pricing. '
+            . 'Never name third-party logistics/courier vendors (such as Shipbubble) in outbound copy or replies unless specifically asked; highlight Q4I\'s built-in automated local & worldwide shipping (Nigeria + international delivery worldwide) instead.';
     }
 
     protected function sandboxScoreAndDraft(Tenant $tenant, Lead $lead, array $brain): array
@@ -801,13 +803,18 @@ class GeminiAgentService
             $stage = 'escalated';
             $intent = 'escalation_requested';
             $reply = "No problem, {$firstName} — I'm looping in our Q4I Lagos growth lead right now so you can speak directly with a human specialist. They'll pick up right in this thread shortly!";
+        } elseif ($tenant->slug !== 'eventio' && (str_contains($text, 'ship') || str_contains($text, 'international') || str_contains($text, 'worldwide') || str_contains($text, 'abroad') || str_contains($text, 'diaspora'))) {
+            $intent = 'shipping_inquiry';
+            $stage = 'qualified';
+            $includeLink = true;
+            $reply = "Yes! With Q4I Social Commerce you can sell locally **across Nigeria and internationally worldwide**, {$firstName}. Automated courier pickup & doorstep delivery kick in only after buyer funds are secured in Escrow Vault — backed by 4-digit delivery confirmation. Launch free: {$url}";
         } elseif (str_contains($text, 'fake') || str_contains($text, 'scam') || str_contains($text, 'trust') || str_contains($text, 'alert') || str_contains($text, 'delivery') || str_contains($text, 'pin')) {
             $objection = 'trust_and_fake_alerts';
             $intent = 'objection_handling';
             $stage = 'qualified';
             $reply = $tenant->slug === 'eventio'
                 ? "That's the #1 reason organizers switch to Eventio, {$firstName}. Every buyer gets a unique signed QR ticket only AFTER RexPay confirms cleared funds — zero fake transfer screenshots at your gate, and fast payouts straight to your Nigerian bank."
-                : "Zero fake alerts, {$firstName}! Buyers pay into the **Q4I Escrow Vault** upfront (CBN-regulated partners RexPay/9PSB). Money stays locked until Shipbubble delivers and the buyer shares their **4-digit PIN** — then funds release automatically within 24h (₦50 flat payout).";
+                : "Zero fake alerts, {$firstName}! Buyers pay into the **Q4I Escrow Vault** upfront (CBN-regulated partners RexPay/9PSB). Money stays locked until delivery is completed (locally or worldwide) and the buyer shares their **4-digit PIN** — then funds release automatically within 24h (₦50 flat payout).";
         } elseif (str_contains($text, 'price') || str_contains($text, 'fee') || str_contains($text, 'cost') || str_contains($text, 'how much') || str_contains($text, 'charge')) {
             $intent = 'pricing_inquiry';
             $stage = 'qualified';
@@ -827,7 +834,7 @@ class GeminiAgentService
         } else {
             $reply = $tenant->slug === 'eventio'
                 ? "Hi {$firstName}! Q4I Closer here for Eventio. Tell me the name, date, and ticket price for your next event (or drop the flyer image) and I'll help you set up QR ticketing & RexPay checkout right away."
-                : "Hi {$firstName}! Q4I Closer here for Q4I Social Commerce. Drop 2 product photos + prices right here — or ask me anything about the ₦0/mo Escrow Vault, 4-digit delivery PIN, or Shipbubble dispatch!";
+                : "Hi {$firstName}! Q4I Closer here for Q4I Social Commerce. Drop 2 product photos + prices right here — or ask me anything about the ₦0/mo Escrow Vault, 4-digit delivery PIN, or automated local & worldwide shipping!";
         }
 
         return [

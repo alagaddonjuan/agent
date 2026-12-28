@@ -256,9 +256,9 @@ class ProspectAnalyzerService
 
         $storeDescription = null;
         if (preg_match('/<meta[^>]+name=["\']description["\'][^>]+content=["\']([^"\']+)["\']/i', $raw, $descM)) {
-            $storeDescription = mb_substr(trim(html_entity_decode($descM[1])), 0, 165);
+            $storeDescription = Str::limit(trim(html_entity_decode($descM[1])), 160, '...');
         } elseif (preg_match('/<meta[^>]+property=["\']og:description["\'][^>]+content=["\']([^"\']+)["\']/i', $raw, $ogDescM)) {
-            $storeDescription = mb_substr(trim(html_entity_decode($ogDescM[1])), 0, 165);
+            $storeDescription = Str::limit(trim(html_entity_decode($ogDescM[1])), 160, '...');
         }
 
         // 3) Product detection & multi-strategy extraction (JSON-LD -> DOM images -> OpenGraph)
@@ -876,16 +876,23 @@ class ProspectAnalyzerService
             }
 
             // Walk up up to 5 parent containers to detect product card container, title & price
-            // (accommodates HTML5 <source> -> <picture> -> <a> -> .product-card nesting in libxml2)
+            // (accommodates HTML5 <source> -> <picture> -> <a> -> .product-card nesting in libxml2,
+            // and stops climbing once a product card container is checked so prices never bleed from siblings)
             $title = trim(html_entity_decode($img->getAttribute('alt')));
             $price = null;
             $inProductContainer = false;
             $node = $img->parentNode;
             for ($depth = 0; $depth < 5 && $node; $depth++) {
+                $isContainer = false;
                 if ($node instanceof \DOMElement) {
+                    $tagName = strtolower($node->tagName);
+                    if (in_array($tagName, ['body', 'html', 'main', 'section'], true)) {
+                        break;
+                    }
                     $cls = strtolower($node->getAttribute('class'));
                     if (str_contains($cls, 'product') || str_contains($cls, 'grid__item') || str_contains($cls, 'card')) {
                         $inProductContainer = true;
+                        $isContainer = true;
                     }
                 }
                 $text = trim(preg_replace('/\s+/', ' ', (string) $node->textContent) ?? '');
@@ -907,6 +914,9 @@ class ProspectAnalyzerService
                             }
                         }
                     }
+                }
+                if ($isContainer) {
+                    break;
                 }
                 $node = $node->parentNode;
             }
@@ -931,7 +941,23 @@ class ProspectAnalyzerService
             ];
         }
 
-        return $results;
+        // Prioritize priced items over unpriced category tiles so real products surface first
+        $priced = array_values(array_filter($results, fn ($item) => ($item['price'] ?? 'Escrow Ready') !== 'Escrow Ready'));
+        $unpriced = array_values(array_filter($results, fn ($item) => ($item['price'] ?? 'Escrow Ready') === 'Escrow Ready'));
+
+        if (count($priced) >= 2) {
+            $filteredUnpriced = array_values(array_filter($unpriced, function ($item) {
+                $t = trim((string) ($item['title'] ?? ''));
+                $words = preg_split('/\s+/', $t) ?: [];
+                $isAllCapsTile = count($words) <= 2 && $t !== '' && strtoupper($t) === $t && preg_match('/[A-Z]/', $t);
+
+                return !$isAllCapsTile;
+            }));
+
+            return array_slice(array_merge($priced, count($priced) < 3 ? $filteredUnpriced : []), 0, 6);
+        }
+
+        return array_slice(array_merge($priced, $unpriced), 0, 6);
     }
 
     /**
@@ -1039,7 +1065,7 @@ class ProspectAnalyzerService
                 'title' => 'Unprotected Pay-on-Delivery & Manual Dispatch',
                 'severity' => 'medium',
                 'detail' => 'Rejected POD orders waste rider fees and manual courier booking slows fulfillment.',
-                'q4i_fix' => 'Shipbubble dispatches automatically only after funds are secured in Escrow Vault.',
+                'q4i_fix' => 'Automated local & worldwide delivery dispatches only after buyer funds are secured in Q4I Escrow Vault.',
             ];
         }
 
@@ -1106,7 +1132,8 @@ class ProspectAnalyzerService
             );
 
             // Upgrade with real full product catalog + high-res photos for Shopify, WooCommerce & catalog pages
-            if (filled($effectiveUrl) && count($analysis['products'] ?? []) < 4) {
+            $pricedCount = count(array_filter($analysis['products'] ?? [], fn ($p) => ($p['price'] ?? 'Escrow Ready') !== 'Escrow Ready'));
+            if (filled($effectiveUrl) && $pricedCount < 4) {
                 $platformLower = strtolower((string) ($analysis['platform'] ?? ''));
                 $htmlLower = strtolower($rawHtml);
                 $currencySym = $this->detectCurrencySymbol($rawHtml);
@@ -1281,7 +1308,7 @@ class ProspectAnalyzerService
             $emailBody = "Hi {$greeting},\n\n"
                 . "I noticed you're selling on {$platform} and built out a dedicated Q4I Social Commerce storefront preview for {$biz} with zero upfront cost — just a 1.5% escrow fee on completed sales (and ₦50 flat bank payout).\n\n"
                 . "• Locked Escrow Vault stops fake bank transfer screenshots completely.\n"
-                . "• Shipbubble dispatches automatically only after buyers pay upfront.\n"
+                . "• Automated local & worldwide delivery — ship across Nigeria or to international buyers worldwide once funds are locked.\n"
                 . "• Funds auto-release 24h after the buyer confirms their 4-digit delivery PIN.\n\n"
                 . "Preview your live store here: {$url}";
         }
