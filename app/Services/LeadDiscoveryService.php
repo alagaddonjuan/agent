@@ -249,6 +249,7 @@ class LeadDiscoveryService
             : [];
 
         // Pass 2: apply scores, build Track A Preview / Track B Audit asset, pick cold-safe channel, queue/dispatch
+        $apifyUsed = 0;
         foreach ($createdLeads as $idx => $lead) {
             $scored = $inlineScored[$lead->id] ?? $batchScored[$lead->id];
             $handoffUrl = $this->whatsapp->buildHandoffUrl($tenant, $scored['wa_prefill_text']);
@@ -270,11 +271,17 @@ class LeadDiscoveryService
             $trackLabel = '';
 
             if ($strategy !== 'standard') {
-                $withinBudget = (microtime(true) - $startedAt) < $budgetSeconds;
+                $elapsed = microtime(true) - $startedAt;
+                $withinBudget = $elapsed < $budgetSeconds;
                 $prefetchPayload = $prefetchedSites[$lead->id]
                     ?? ($withinBudget ? null : ['html' => null, 'status' => null, 'load_ms' => null, 'effective_url' => null, 'error' => 'budget_exceeded']);
 
-                $asset = $this->analyzer->buildAssetForLead($tenant, $lead, null, $prefetchPayload, false, null, true);
+                $allowApifyForLead = $sourceMode === 'social' && $apifyUsed < 3 && $elapsed < 34.0 && filled($tenant->effectiveApifyToken());
+                if ($allowApifyForLead) {
+                    $apifyUsed++;
+                }
+
+                $asset = $this->analyzer->buildAssetForLead($tenant, $lead, null, $prefetchPayload, false, null, true, $allowApifyForLead);
                 $copy = $this->analyzer->buildOutreachCopy($tenant, $lead, $asset);
                 $fallbackUrl = $asset->publicUrl();
                 $emailSubject = $copy['email_subject'];

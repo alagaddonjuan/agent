@@ -89,6 +89,10 @@
             <label class="v-label">Google Places API Key (encrypted — optional; Live Web Search works immediately with your Engine Key)</label>
             <input class="v-input" type="password" name="google_places_api_key" placeholder="{{ $globalSettings->google_places_api_key ? '•••••••• Saved (encrypted)' : 'AIza... optional Google Places (New) API key' }}">
           </div>
+          <div class="v-field">
+            <label class="v-label">Apify API Token (encrypted — optional; imports real Instagram &amp; TikTok post photos into /p/ storefronts)</label>
+            <input class="v-input" type="password" name="apify_api_token" placeholder="{{ $globalSettings->apify_api_token ? '•••••••• Saved (encrypted)' : 'apify_api_... optional token for social photo import' }}">
+          </div>
           <div class="flex gap-4 flex-wrap mb-3" style="font-size:12.5px">
             <label class="flex items-center gap-2 text-mute"><input type="checkbox" name="auto_discovery_enabled" value="1" {{ $globalSettings->auto_discovery_enabled ? 'checked' : '' }}> Enable daily automated discovery</label>
             <label class="flex items-center gap-2 text-mute"><input type="checkbox" name="auto_followup_enabled" value="1" {{ $globalSettings->auto_followup_enabled ? 'checked' : '' }}> Enable +2h/+24h/+72h follow-ups</label>

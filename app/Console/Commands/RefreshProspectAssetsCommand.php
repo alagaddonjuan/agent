@@ -19,7 +19,7 @@ class RefreshProspectAssetsCommand extends Command
         $query = ProspectAsset::with(['tenant', 'lead'])->orderBy('id');
 
         if ($token = trim((string) $this->option('token'))) {
-            $query->where('token', $token);
+            $query->where(fn ($q) => $q->where('token', $token)->orWhere('slug', $token));
         } else {
             $variant = trim((string) $this->option('variant'));
             if ($variant !== '' && $variant !== 'all') {

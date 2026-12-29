@@ -31,6 +31,9 @@ Route::get('/widget/{tenant:slug}.js', [WidgetController::class, 'script'])->nam
 Route::get('/p/{token}', [ProspectAssetController::class, 'showPreview'])->name('public.preview');
 Route::get('/a/{token}', [ProspectAssetController::class, 'showAudit'])->name('public.audit');
 Route::get('/g/{token}/{action}', [ProspectAssetController::class, 'trackClick'])->name('public.asset.click');
+Route::get('/media/preview/{folder}/{file}', [ProspectAssetController::class, 'servePreviewMedia'])
+    ->where(['folder' => '[a-z0-9_-]+', 'file' => '[a-z0-9._-]+'])
+    ->name('public.preview.media');
 
 // Authenticated Valtora Control Center
 Route::middleware('auth')->prefix('app')->name('app.')->group(function () {

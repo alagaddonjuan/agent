@@ -8,6 +8,8 @@ use App\Models\Tenant;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -981,6 +983,319 @@ class ProspectAnalyzerService
     }
 
     /**
+     * Generate a clean, brand-recognizable URL slug (e.g. "russul-boutique", "jaytees-women-clothes")
+     * guaranteed unique across both prospect_assets.slug and prospect_assets.token.
+     */
+    public function generateBrandedSlug(Lead $lead, ?int $ignoreAssetId = null): string
+    {
+        $raw = trim((string) ($lead->business_name ?: $lead->name));
+        // Strip pipe tails like "Jaytees Women Clothes | Shoes | Abuja | Nigeria"
+        if (str_contains($raw, '|')) {
+            $raw = trim(explode('|', $raw)[0] ?? $raw);
+        }
+        // Strip trailing descriptive suffixes
+        $raw = preg_replace('/\s*[-–—]\s*(lagos|abuja|nigeria|ghana|accra|online.*|official.*|ltd.*|limited.*|ng|com)$/i', '', $raw) ?? $raw;
+        $raw = preg_replace('/\b(ltd|limited|llc|inc|plc)\b/i', '', $raw) ?? $raw;
+
+        $slug = Str::slug($raw);
+        if (strlen($slug) > 24) {
+            $cut = substr($slug, 0, 24);
+            $lastDash = strrpos($cut, '-');
+            $slug = ($lastDash !== false && $lastDash >= 6) ? substr($cut, 0, $lastDash) : rtrim($cut, '-');
+        }
+        $slug = trim($slug, '-');
+
+        if (strlen($slug) < 3) {
+            $slug = Str::lower(Str::random(8));
+        }
+
+        $candidate = $slug;
+        $suffix = 2;
+        while (
+            ProspectAsset::query()
+                ->when($ignoreAssetId !== null, fn ($q) => $q->where('id', '!=', $ignoreAssetId))
+                ->where(fn ($q) => $q->where('slug', $candidate)->orWhere('token', $candidate))
+                ->exists()
+        ) {
+            $tail = '-' . $suffix;
+            $base = substr($slug, 0, max(3, 24 - strlen($tail)));
+            $candidate = rtrim($base, '-') . $tail;
+            $suffix++;
+        }
+
+        return $candidate;
+    }
+
+    /**
+     * Extract a clean product title & formatted price from an Instagram or TikTok caption.
+     *
+     * @return array{title: string, price: string}
+     */
+    public function parseProductFromCaption(string $caption, string $fallbackTitle = 'Featured Item'): array
+    {
+        $text = trim($caption);
+        $price = 'Escrow Ready';
+
+        if (preg_match_all('/(?<![\p{L}])(?:₦|NGN|N)\s?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s?(k)?\b/iu', $text, $allMatches, PREG_SET_ORDER)) {
+            foreach ($allMatches as $nm) {
+                $num = (float) str_replace(',', '', $nm[1]);
+                if (!empty($nm[2])) {
+                    $num *= 1000;
+                }
+                if ($num >= 500) {
+                    $price = '₦' . number_format($num, 0);
+                    break;
+                }
+            }
+        }
+        if ($price === 'Escrow Ready' && preg_match('/(?:\$|USD\s?)(\d{1,3}(?:,\d{3})+|\d+(?:\.\d{1,2})?)\b/iu', $text, $um)) {
+            $price = '$' . number_format((float) str_replace(',', '', $um[1]), 0);
+        } elseif ($price === 'Escrow Ready' && preg_match('/(?:£|GBP\s?)(\d{1,3}(?:,\d{3})+|\d+(?:\.\d{1,2})?)\b/iu', $text, $gm)) {
+            $price = '£' . number_format((float) str_replace(',', '', $gm[1]), 0);
+        } elseif ($price === 'Escrow Ready' && preg_match('/(?:GH₵|GHS\s?)(\d{1,3}(?:,\d{3})+|\d+(?:\.\d{1,2})?)\b/iu', $text, $ghm)) {
+            $price = 'GHS ' . number_format((float) str_replace(',', '', $ghm[1]), 0);
+        }
+
+        // Remove hashtags, @mentions, URLs, price tokens, and extra punctuation
+        $clean = preg_replace('/https?:\/\/\S+/i', '', $text) ?? $text;
+        $clean = preg_replace('/#[\p{L}\p{N}_]+/u', '', $clean) ?? $clean;
+        $clean = preg_replace('/@[\p{L}\p{N}._]+/u', '', $clean) ?? $clean;
+        $clean = preg_replace('/(?:price\s*[:\-]?\s*)?(?:₦|NGN|\$|£|GH₵|GHS|N)\s?\d{1,3}(?:,\d{3})*(?:\.\d+)?k?\b/iu', '', $clean) ?? $clean;
+        $clean = preg_replace('/\b(?:dm|send a dm|whatsapp|link in bio|to order|order now|available)\b/i', '', $clean) ?? $clean;
+        $clean = preg_replace('/\s+/', ' ', $clean) ?? $clean;
+        $clean = trim($clean, " \t\n\r\0\x0B.,-–—:|•!");
+
+        if (mb_strlen($clean) < 3) {
+            $clean = $fallbackTitle;
+        }
+
+        return [
+            'title' => Str::limit($clean, 56, '...'),
+            'price' => $price,
+        ];
+    }
+
+    /**
+     * Download remote Instagram/TikTok images concurrently and store them locally under storage/app/public/previews/{folder}.
+     *
+     * @param  array<string, string>  $urlMap  [key => remoteUrl]
+     * @return array<string, string>  [key => local /media/preview/{folder}/{file} URL]
+     */
+    protected function cacheRemoteImagesLocally(array $urlMap, string $folder): array
+    {
+        $valid = [];
+        foreach ($urlMap as $key => $url) {
+            if (is_string($url) && $this->isSafePublicUrl($url)) {
+                $valid[$key] = $url;
+            }
+        }
+        if (empty($valid)) {
+            return [];
+        }
+
+        $safeFolder = preg_replace('/[^a-z0-9_-]/i', '', strtolower($folder)) ?: 'preview';
+        $cached = [];
+
+        try {
+            $responses = Http::pool(function (Pool $pool) use ($valid) {
+                foreach ($valid as $key => $url) {
+                    $pool->as((string) $key)
+                        ->timeout(4)
+                        ->connectTimeout(2)
+                        ->withHeaders(['User-Agent' => self::BROWSER_UA])
+                        ->get($url);
+                }
+            });
+
+            foreach ($valid as $key => $url) {
+                $res = $responses[(string) $key] ?? null;
+                if (!$res instanceof Response || !$res->successful()) {
+                    continue;
+                }
+                $body = $res->body();
+                if ($body === '' || strlen($body) > 4194304) {
+                    continue;
+                }
+                $ct = strtolower((string) $res->header('Content-Type'));
+                if (!str_starts_with($ct, 'image/')) {
+                    continue;
+                }
+                $ext = match (true) {
+                    str_contains($ct, 'png') => 'png',
+                    str_contains($ct, 'webp') => 'webp',
+                    default => 'jpg',
+                };
+                $safeKey = preg_replace('/[^a-z0-9_-]/i', '', strtolower((string) $key)) ?: 'img';
+                $filename = "{$safeKey}.{$ext}";
+                Storage::disk('public')->put("previews/{$safeFolder}/{$filename}", $body);
+                $cached[$key] = route('public.preview.media', ['folder' => $safeFolder, 'file' => $filename]);
+            }
+        } catch (Throwable $e) {
+            Log::warning('Q4I preview image caching failed', ['folder' => $safeFolder, 'error' => $e->getMessage()]);
+        }
+
+        return $cached;
+    }
+
+    /**
+     * Extract an Instagram or TikTok username from a lead's handle or profile URL.
+     */
+    protected function extractSocialUsername(Lead $lead, string $platform): ?string
+    {
+        $handle = trim((string) $lead->social_handle);
+        if ($handle !== '') {
+            $clean = ltrim(preg_replace('/\s+/', '', $handle) ?? '', '@');
+            if (preg_match('/^[a-zA-Z0-9._-]{2,40}$/', $clean)) {
+                return $clean;
+            }
+        }
+
+        $url = trim((string) $lead->website_url);
+        if ($url !== '') {
+            $path = trim((string) (parse_url($url, PHP_URL_PATH) ?? ''), '/');
+            $first = explode('/', $path)[0] ?? '';
+            $first = ltrim($first, '@');
+            if ($first !== '' && !in_array(strtolower($first), ['p', 'reel', 'reels', 'explore', 'stories', 'tv'], true)) {
+                return $first;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Import real public Instagram or TikTok profile avatar, bio, and latest 6 post photos via Apify
+     * and cache them locally so storefront previews never suffer from expiring social CDN URLs.
+     *
+     * @return array{store_logo: ?string, bio_summary: ?string, products: array<int, array<string, mixed>>}
+     */
+    public function fetchSocialPostsViaApify(
+        Tenant $tenant,
+        Lead $lead,
+        string $platform,
+        string $folder,
+        bool $fastBatch = false
+    ): array {
+        $empty = ['store_logo' => null, 'bio_summary' => null, 'products' => []];
+        $token = $tenant->effectiveApifyToken();
+        if (!filled($token)) {
+            return $empty;
+        }
+
+        $username = $this->extractSocialUsername($lead, $platform);
+        if (!$username) {
+            return $empty;
+        }
+
+        $platLower = strtolower($platform);
+        $isTikTok = str_contains($platLower, 'tiktok');
+        $isInstagram = str_contains($platLower, 'instagram') || !$isTikTok;
+        $timeout = $fastBatch ? 9 : 16;
+
+        try {
+            if ($isTikTok) {
+                $res = Http::timeout($timeout)->connectTimeout(4)
+                    ->post("https://api.apify.com/v2/acts/clockworks~free-tiktok-scraper/run-sync-get-dataset-items?token=" . urlencode((string) $token), [
+                        'profiles' => [$username],
+                        'resultsPerPage' => 6,
+                    ]);
+                if (!$res->successful()) {
+                    Log::warning('Q4I Apify TikTok non-2xx', ['status' => $res->status(), 'username' => $username]);
+
+                    return $empty;
+                }
+                $rows = $res->json();
+                if (!is_array($rows) || empty($rows)) {
+                    return $empty;
+                }
+
+                $first = $rows[0] ?? [];
+                $bio = filled($first['authorMeta']['signature'] ?? null) ? Str::limit(trim((string) $first['authorMeta']['signature']), 160, '...') : null;
+                $avatarRemote = $first['authorMeta']['avatar'] ?? null;
+
+                $urlMap = [];
+                if (is_string($avatarRemote) && $avatarRemote !== '') {
+                    $urlMap['logo'] = $avatarRemote;
+                }
+                $rawPosts = [];
+                foreach (array_slice($rows, 0, 6) as $i => $post) {
+                    if (!is_array($post)) {
+                        continue;
+                    }
+                    $imgUrl = $post['videoMeta']['coverUrl'] ?? ($post['covers'][0] ?? null);
+                    if (is_string($imgUrl) && $imgUrl !== '') {
+                        $key = 'item_' . ($i + 1);
+                        $urlMap[$key] = $imgUrl;
+                        $parsed = $this->parseProductFromCaption((string) ($post['text'] ?? ''), 'Featured Drop #' . ($i + 1));
+                        $rawPosts[] = ['key' => $key, 'title' => $parsed['title'], 'price' => $parsed['price']];
+                    }
+                }
+            } elseif ($isInstagram) {
+                $res = Http::timeout($timeout)->connectTimeout(4)
+                    ->post("https://api.apify.com/v2/acts/apify~instagram-profile-scraper/run-sync-get-dataset-items?token=" . urlencode((string) $token), [
+                        'usernames' => [$username],
+                    ]);
+                if (!$res->successful()) {
+                    Log::warning('Q4I Apify Instagram non-2xx', ['status' => $res->status(), 'username' => $username]);
+
+                    return $empty;
+                }
+                $rows = $res->json();
+                $profile = is_array($rows) ? ($rows[0] ?? null) : null;
+                if (!is_array($profile)) {
+                    return $empty;
+                }
+
+                $bio = filled($profile['biography'] ?? null) ? Str::limit(trim((string) $profile['biography']), 160, '...') : null;
+                $avatarRemote = $profile['profilePicUrlHD'] ?? ($profile['profilePicUrl'] ?? null);
+
+                $urlMap = [];
+                if (is_string($avatarRemote) && $avatarRemote !== '') {
+                    $urlMap['logo'] = $avatarRemote;
+                }
+                $rawPosts = [];
+                foreach (array_slice((array) ($profile['latestPosts'] ?? []), 0, 6) as $i => $post) {
+                    if (!is_array($post)) {
+                        continue;
+                    }
+                    $imgUrl = $post['displayUrl'] ?? ($post['images'][0] ?? null);
+                    if (is_string($imgUrl) && $imgUrl !== '') {
+                        $key = 'item_' . ($i + 1);
+                        $urlMap[$key] = $imgUrl;
+                        $parsed = $this->parseProductFromCaption((string) ($post['caption'] ?? ''), 'Featured Item #' . ($i + 1));
+                        $rawPosts[] = ['key' => $key, 'title' => $parsed['title'], 'price' => $parsed['price']];
+                    }
+                }
+            } else {
+                return $empty;
+            }
+
+            $cached = $this->cacheRemoteImagesLocally($urlMap, $folder);
+            $products = [];
+            foreach ($rawPosts as $rp) {
+                if (empty($cached[$rp['key']])) {
+                    continue;
+                }
+                $products[] = [
+                    'title' => $rp['title'],
+                    'price' => $rp['price'],
+                    'image' => $cached[$rp['key']],
+                ];
+            }
+
+            return [
+                'store_logo' => $cached['logo'] ?? null,
+                'bio_summary' => $bio,
+                'products' => $products,
+            ];
+        } catch (Throwable $e) {
+            Log::warning('Q4I Apify social import exception', ['platform' => $platform, 'username' => $username, 'error' => $e->getMessage()]);
+
+            return $empty;
+        }
+    }
+
+    /**
      * Build a structured social-selling analysis for Instagram, TikTok & Facebook accounts
      * using pre-extracted search metadata, optional live Google Search lookup, and bio-link scanning.
      */
@@ -989,7 +1304,10 @@ class ProspectAnalyzerService
         Lead $lead,
         bool $allowLiveLookup = false,
         ?array $prefetchedBio = null,
-        bool $allowBioFetch = true
+        bool $allowBioFetch = true,
+        bool $allowApify = false,
+        ?string $mediaFolder = null,
+        bool $fastBatch = false
     ): array {
         $meta = $lead->metadata ?? [];
         $platform = trim((string) ($meta['social_platform'] ?? ''));
@@ -1048,6 +1366,29 @@ class ProspectAnalyzerService
                 if (empty($products) && !empty($bioScan['products'])) {
                     $products = $bioScan['products'];
                 }
+            }
+        }
+
+        $storeLogo = $bioScan['store_logo'] ?? null;
+        $imageCount = count(array_filter(array_column($products, 'image')));
+
+        // Import real Instagram / TikTok post photos & avatar locally via Apify when configured
+        if ($allowApify && $tenant->effectiveApifyToken() && $imageCount < 3) {
+            $apify = $this->fetchSocialPostsViaApify(
+                $tenant,
+                $lead,
+                $platform,
+                $mediaFolder ?: $this->generateBrandedSlug($lead),
+                $fastBatch
+            );
+            if (!empty($apify['store_logo'])) {
+                $storeLogo = $apify['store_logo'];
+            }
+            if (!$bioSummary && !empty($apify['bio_summary'])) {
+                $bioSummary = $apify['bio_summary'];
+            }
+            if (!empty($apify['products'])) {
+                $products = $apify['products'];
             }
         }
 
@@ -1116,6 +1457,7 @@ class ProspectAnalyzerService
             'social_handle' => $handle,
             'bio_summary' => $bioSummary,
             'domain' => $handle ?: ($bioLink ? (parse_url($bioLink, PHP_URL_HOST) ?: $bioLink) : ($lead->business_name ?: $lead->name)),
+            'store_logo' => $storeLogo,
             'has_products' => $hasProducts,
             'products' => $products,
             'gaps' => array_slice($gaps, 0, 4),
@@ -1136,14 +1478,16 @@ class ProspectAnalyzerService
         ?array $prefetched = null,
         bool $allowLiveSocialLookup = false,
         ?ProspectAsset $existingAsset = null,
-        bool $fastBatch = false
+        bool $fastBatch = false,
+        bool $allowApify = true
     ): ProspectAsset {
+        $slug = $existingAsset?->slug ?: $this->generateBrandedSlug($lead, $existingAsset?->id);
         $isSocialLead = $this->isSocialNetworkUrl($lead->website_url)
             || (!$lead->website_url && filled($lead->social_handle))
             || in_array((string) $lead->source, ['instagram_signal', 'tiktok_signal', 'social_search'], true);
 
         if ($isSocialLead && ($prefetched === null || empty($prefetched['html']))) {
-            $analysis = $this->buildSocialAnalysis($tenant, $lead, $allowLiveSocialLookup, $prefetched, !$fastBatch);
+            $analysis = $this->buildSocialAnalysis($tenant, $lead, $allowLiveSocialLookup, $prefetched, !$fastBatch, $allowApify, $slug, $fastBatch);
         } else {
             $scan = $prefetched;
             if ($scan === null && filled($lead->website_url) && !$this->isSocialNetworkUrl($lead->website_url)) {
@@ -1238,6 +1582,7 @@ class ProspectAnalyzerService
             : "Dedicated free {$tenant->name} preview page built for {$biz} ({$analysis['platform']} signal).";
 
         $payload = [
+            'slug' => $slug,
             'variant' => $variant,
             'source_url' => $lead->website_url,
             'source_platform' => $analysis['platform'],
@@ -1295,12 +1640,17 @@ class ProspectAnalyzerService
         $gaps = $findings['gaps'] ?? [];
         $gapCount = max(2, count($gaps));
 
+        $shortBiz = Str::limit(trim(explode('|', $biz)[0] ?? $biz), 22, '');
+        $shortBiz = trim($shortBiz) ?: $greeting;
+
         if ($asset->variant === 'tech_audit') {
             $isSocial = !empty($findings['is_social']);
-            $handle = $findings['social_handle'] ?: $domain;
+            $handle = ($findings['social_handle'] ?? null) ?: $domain;
+            $shortDomain = Str::limit(trim((string) $domain), 26, '');
+            $score = (int) ($asset->audit_score ?? 60);
             $smsRaw = $isSocial
-                ? "Hi {$greeting}! Audited {$handle} on {$platform} - flagged {$gapCount} sales leaks. Free fix:"
-                : "Hi {$greeting}! Flagged {$gapCount} checkout/conversion gaps on {$domain}. Free fix audit:";
+                ? "Hi {$greeting}, reviewed {$handle} on {$platform} - spotted {$gapCount} sales leaks ({$score}/100). Free fix:"
+                : "Hi {$greeting}, checked {$shortDomain} - flagged {$gapCount} issues slowing orders ({$score}/100). Free fix:";
             $sms = $this->sender->formatSinglePageSms($smsRaw, $url, 155);
 
             $topBullets = '';
@@ -1308,9 +1658,9 @@ class ProspectAnalyzerService
                 $topBullets .= "• {$g['title']}: {$g['detail']}\n";
             }
 
-            $emailSubject = "Flagged {$gapCount} conversion gaps on {$domain}";
+            $emailSubject = "Flagged {$gapCount} conversion gaps on {$domain} ({$score}/100)";
             $emailBody = "Hi {$greeting},\n\n"
-                . "I was reviewing {$domain} and flagged {$gapCount} technical and checkout gaps that are likely costing you conversions (current score: {$asset->audit_score}/100):\n\n"
+                . "I was reviewing {$domain} and flagged {$gapCount} technical and checkout gaps that are likely costing you conversions (current score: {$score}/100):\n\n"
                 . $topBullets . "\n"
                 . "I put together a quick, no-cost fix audit showing each gap alongside how {$tenant->name} resolves it in under 2 minutes.\n\n"
                 . "View your audit here: {$url}";
@@ -1322,9 +1672,9 @@ class ProspectAnalyzerService
             ];
         }
 
-        // Track A: Instant Storefront / Event Page Preview
+        // Track A: Curiosity-first Storefront / Event Page Preview (no ad-like pricing jargon in SMS #1)
         if ($tenant->slug === 'eventio') {
-            $smsRaw = "Hi {$greeting}! Built a free Eventio QR ticket preview (0% free, 5% paid). View:";
+            $smsRaw = "Hi {$greeting}, put together a quick QR ticket + checkout preview for {$shortBiz}. Take a look:";
             $emailSubject = "Built a free QR ticket page preview for {$biz}";
             $emailBody = "Hi {$greeting},\n\n"
                 . "I noticed you're promoting events on {$platform} and built out a dedicated Eventio QR ticket page preview for {$biz} with zero upfront cost.\n\n"
@@ -1333,8 +1683,10 @@ class ProspectAnalyzerService
                 . "• Zero fake transfer screenshots at your gate — signed QR passes only issue after cleared funds.\n\n"
                 . "Preview your live page here: {$url}";
         } else {
-            $handleTag = !empty($findings['social_handle']) ? " ({$findings['social_handle']})" : '';
-            $smsRaw = "Hi {$greeting}! Saw you sell on {$platform}{$handleTag} - free Q4I store (N0/mo, 1.5% fee):";
+            $hasRealProducts = !empty($findings['products']);
+            $smsRaw = $hasRealProducts
+                ? "Hi {$greeting}, built a sample WhatsApp + worldwide checkout page with your items. Quick look:"
+                : "Hi {$greeting}, built a sample WhatsApp + worldwide checkout store for {$shortBiz}. Take a look:";
             $emailSubject = "Built a free Q4I Escrow store preview for {$biz}";
             $emailBody = "Hi {$greeting},\n\n"
                 . "I noticed you're selling on {$platform} and built out a dedicated Q4I Social Commerce storefront preview for {$biz} with zero upfront cost — just a 1.5% escrow fee on completed sales (and ₦50 flat bank payout).\n\n"

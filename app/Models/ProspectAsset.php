@@ -11,6 +11,7 @@ class ProspectAsset extends Model
         'tenant_id',
         'lead_id',
         'token',
+        'slug',
         'variant',
         'source_url',
         'source_platform',
@@ -44,11 +45,24 @@ class ProspectAsset extends Model
         return $this->belongsTo(Lead::class);
     }
 
+    public function routeIdentifier(): string
+    {
+        return $this->slug ?: $this->token;
+    }
+
     public function publicUrl(): string
     {
         $prefix = $this->variant === 'tech_audit' ? '/a/' : '/p/';
 
-        return url($prefix . $this->token);
+        return url($prefix . $this->routeIdentifier());
+    }
+
+    public static function findByIdentifier(string $identifier): self
+    {
+        return static::with(['tenant', 'lead'])
+            ->where('slug', $identifier)
+            ->orWhere('token', $identifier)
+            ->firstOrFail();
     }
 
     public function isAudit(): bool

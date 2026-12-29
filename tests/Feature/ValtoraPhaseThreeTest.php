@@ -78,11 +78,12 @@ class ValtoraPhaseThreeTest extends TestCase
         $this->assertStringContainsString('ref=q4i_' . $asset->token, (string) $res->headers->get('Location'));
         $this->assertEquals(1, $asset->fresh()->cta_clicks_count);
 
-        // 1-page GSM-7 SMS copy includes preview link
+        // 1-page GSM-7 SMS copy includes branded preview link
         $copy = $analyzer->buildOutreachCopy($social, $lead, $asset);
         $this->assertLessThanOrEqual(155, strlen($copy['sms']));
         $this->assertSame(1, preg_match('/^[\x20-\x7E]+$/', $copy['sms']));
-        $this->assertStringContainsString('/p/' . $asset->token, $copy['sms']);
+        $this->assertStringContainsString('/p/' . $asset->routeIdentifier(), $copy['sms']);
+        $this->get('/p/' . $asset->routeIdentifier())->assertOk();
     }
 
     public function test_track_b_tech_audit_auto_selected_with_real_gaps_and_tracked(): void
@@ -130,8 +131,9 @@ class ValtoraPhaseThreeTest extends TestCase
         $copy = $analyzer->buildOutreachCopy($social, $lead, $asset);
         $this->assertLessThanOrEqual(155, strlen($copy['sms']));
         $this->assertSame(1, preg_match('/^[\x20-\x7E]+$/', $copy['sms']));
-        $this->assertStringContainsString('/a/' . $asset->token, $copy['sms']);
-        $this->assertStringContainsString('/a/' . $asset->token, $copy['email_body']);
+        $this->assertStringContainsString('/a/' . $asset->routeIdentifier(), $copy['sms']);
+        $this->assertStringContainsString('/a/' . $asset->routeIdentifier(), $copy['email_body']);
+        $this->get('/a/' . $asset->routeIdentifier())->assertOk();
     }
 
     public function test_ssrf_protection_blocks_private_and_local_urls(): void
@@ -283,8 +285,8 @@ class ValtoraPhaseThreeTest extends TestCase
         $this->assertLessThanOrEqual(155, strlen($smsB));
         $this->assertSame(1, preg_match('/^[\x20-\x7E]+$/', $smsA));
         $this->assertSame(1, preg_match('/^[\x20-\x7E]+$/', $smsB));
-        $this->assertStringContainsString('/p/' . $igAsset->token, $smsA);
-        $this->assertStringContainsString('/a/' . $ttAsset->token, $smsB);
+        $this->assertStringContainsString('/p/' . $igAsset->routeIdentifier(), $smsA);
+        $this->assertStringContainsString('/a/' . $ttAsset->routeIdentifier(), $smsB);
     }
 
     public function test_social_url_detector_skips_login_walls_but_allows_bio_links(): void
@@ -592,14 +594,17 @@ class ValtoraPhaseThreeTest extends TestCase
                 'rebuild' => '1',
             ])
             ->assertRedirect()
-            ->assertSessionHas('status', fn ($msg) => str_contains($msg, '/p/txjasx4d') && str_contains($msg, '2 real product photo(s)'));
+            ->assertSessionHas('status', fn ($msg) => str_contains($msg, '/p/russul-boutique') && str_contains($msg, '2 real product photo(s)'));
 
-        // Exact same token & view count preserved, zero duplicate assets/approvals created
+        // Exact same token & view count preserved, branded slug backfilled, legacy token still works
         $this->assertEquals(1, ProspectAsset::where('lead_id', $lead->id)->count());
         $this->assertEquals(1, ApprovalItem::where('lead_id', $lead->id)->count());
 
         $fresh = $asset->fresh();
         $this->assertEquals('txjasx4d', $fresh->token);
+        $this->assertEquals('russul-boutique', $fresh->slug);
+        $this->get('/p/txjasx4d')->assertOk();
+        $this->get('/p/russul-boutique')->assertOk();
         $this->assertEquals(3, $fresh->views_count);
         $this->assertCount(2, $fresh->findings['products']);
         $this->assertEquals('Italian Wool Suit', $fresh->findings['products'][0]['title']);
@@ -832,5 +837,194 @@ class ValtoraPhaseThreeTest extends TestCase
         $this->assertEquals('store_preview', $asset->variant);
         $this->assertEquals('Silk Midi Dress', $asset->findings['products'][0]['title']);
         Http::assertSentCount(1);
+    }
+
+    public function test_branded_slugs_collision_handling_and_curiosity_first_sms_copy(): void
+    {
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+        $analyzer = app(ProspectAnalyzerService::class);
+
+        $lead1 = Lead::create([
+            'tenant_id' => $social->id,
+            'name' => 'Jaytees',
+            'business_name' => 'Jaytees Women Clothes | Shoes | Abuja | Nigeria',
+            'phone' => '+2348035550701',
+            'website_url' => 'https://jayteesclothing.com',
+            'source' => 'google_places',
+            'stage' => 'discovered',
+        ]);
+        $lead2 = Lead::create([
+            'tenant_id' => $social->id,
+            'name' => 'Jaytees Branch 2',
+            'business_name' => 'Jaytees Women Clothes | Lagos',
+            'phone' => '+2348035550702',
+            'website_url' => 'https://jaytees2.ng',
+            'source' => 'google_places',
+            'stage' => 'discovered',
+        ]);
+
+        $slug1 = $analyzer->generateBrandedSlug($lead1);
+        $this->assertEquals('jaytees-women-clothes', $slug1);
+
+        $asset1 = ProspectAsset::create([
+            'tenant_id' => $social->id,
+            'lead_id' => $lead1->id,
+            'token' => 'oldtok11',
+            'slug' => $slug1,
+            'variant' => 'tech_audit',
+            'source_url' => 'https://jayteesclothing.com',
+            'source_platform' => 'Website',
+            'audit_score' => 38,
+            'findings' => [
+                'platform' => 'Website',
+                'domain' => 'jayteesclothing.com',
+                'has_products' => false,
+                'products' => [],
+                'gaps' => [
+                    ['title' => 'Missing HTTPS', 'severity' => 'high', 'detail' => 'No SSL.', 'q4i_fix' => 'Auto SSL.'],
+                    ['title' => 'No Checkout', 'severity' => 'high', 'detail' => 'No checkout.', 'q4i_fix' => 'Escrow.'],
+                ],
+            ],
+        ]);
+
+        $slug2 = $analyzer->generateBrandedSlug($lead2);
+        $this->assertEquals('jaytees-women-clothes-2', $slug2);
+
+        // Both branded slug and legacy random token resolve cleanly
+        $this->get('/a/jaytees-women-clothes')->assertOk();
+        $this->get('/a/oldtok11')->assertOk();
+
+        // Track B curiosity-first SMS includes exact audit score & branded URL
+        $auditSms = $analyzer->buildOutreachCopy($social, $lead1, $asset1)['sms'];
+        $this->assertLessThanOrEqual(155, strlen($auditSms));
+        $this->assertSame(1, preg_match('/^[\x20-\x7E]+$/', $auditSms));
+        $this->assertStringContainsString('38/100', $auditSms);
+        $this->assertStringContainsString('/a/jaytees-women-clothes', $auditSms);
+
+        // Track A curiosity-first SMS drops (N0/mo, 1.5% fee) ad jargon and highlights worldwide checkout
+        $previewAsset = ProspectAsset::create([
+            'tenant_id' => $social->id,
+            'lead_id' => $lead2->id,
+            'token' => 'oldtok22',
+            'slug' => $slug2,
+            'variant' => 'store_preview',
+            'source_platform' => 'Instagram',
+            'audit_score' => 82,
+            'findings' => [
+                'platform' => 'Instagram',
+                'domain' => 'jaytees2.ng',
+                'has_products' => true,
+                'products' => [['title' => 'Silk Dress', 'price' => '₦45,000', 'image' => null]],
+                'gaps' => [],
+            ],
+        ]);
+        $previewSms = $analyzer->buildOutreachCopy($social, $lead2, $previewAsset)['sms'];
+        $this->assertLessThanOrEqual(155, strlen($previewSms));
+        $this->assertSame(1, preg_match('/^[\x20-\x7E]+$/', $previewSms));
+        $this->assertStringContainsStringIgnoringCase('worldwide', $previewSms);
+        $this->assertStringNotContainsString('1.5%', $previewSms);
+        $this->assertStringContainsString('/p/jaytees-women-clothes-2', $previewSms);
+    }
+
+    public function test_apify_instagram_and_tiktok_photo_importer_caches_locally_and_settings_saves_token(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+
+        $admin = User::where('email', 'admin@q4iltd.com')->firstOrFail();
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+
+        // Global settings saves encrypted apify_api_token
+        $this->actingAs($admin)->post('/app/settings/global', [
+            'ai_model_fast' => 'gemini-3.6-flash',
+            'ai_model_reasoning' => 'gemini-3.6-flash',
+            'apify_api_token' => 'apify_api_test_secret_123',
+        ])->assertRedirect('/app/settings?scope=global');
+
+        $this->assertEquals('apify_api_test_secret_123', \App\Models\PlatformSetting::current()->fresh()->apify_api_token);
+        auth()->logout();
+
+        $fakeJpg = "\xFF\xD8\xFF\xE0" . str_repeat('A', 64);
+
+        Http::fake([
+            'https://api.apify.com/v2/acts/apify~instagram-profile-scraper/*' => Http::response([
+                [
+                    'biography' => 'Luxury wigs & closures in Lekki. Nationwide & UK delivery.',
+                    'profilePicUrlHD' => 'https://scontent.example.com/ig-avatar.jpg',
+                    'latestPosts' => [
+                        [
+                            'displayUrl' => 'https://scontent.example.com/ig-post-1.jpg',
+                            'caption' => 'Bone Straight 24 Inch Wig N35k #lagoswigs @lekki',
+                        ],
+                        [
+                            'displayUrl' => 'https://scontent.example.com/ig-post-2.jpg',
+                            'caption' => 'HD Frontal Closure ₦45,000 DM to order',
+                        ],
+                    ],
+                ],
+            ], 200),
+            'https://api.apify.com/v2/acts/clockworks~free-tiktok-scraper/*' => Http::response([
+                [
+                    'authorMeta' => [
+                        'avatar' => 'https://p16.tiktokcdn.example.com/tt-avatar.jpg',
+                        'signature' => 'Fresh sneaker drops in Abuja.',
+                    ],
+                    'videoMeta' => ['coverUrl' => 'https://p16.tiktokcdn.example.com/tt-cover-1.jpg'],
+                    'text' => 'Air Jordan 4 Retro NGN 65,000 #abujakicks',
+                ],
+            ], 200),
+            'https://scontent.example.com/*' => Http::response($fakeJpg, 200, ['Content-Type' => 'image/jpeg']),
+            'https://p16.tiktokcdn.example.com/*' => Http::response($fakeJpg, 200, ['Content-Type' => 'image/jpeg']),
+        ]);
+
+        $analyzer = app(ProspectAnalyzerService::class);
+
+        // Instagram import -> parses N35k -> ₦35,000, caches locally, serves via /media/preview/{folder}/{file}
+        $igLead = Lead::create([
+            'tenant_id' => $social->id,
+            'name' => 'Amaka Wigs',
+            'business_name' => 'Amaka Wigs Studio',
+            'phone' => '+2348035550601',
+            'social_handle' => '@amakawigsstudio',
+            'website_url' => 'https://instagram.com/amakawigsstudio',
+            'source' => 'social_search',
+            'stage' => 'discovered',
+            'metadata' => ['social_platform' => 'Instagram'],
+        ]);
+
+        $igAsset = $analyzer->buildAssetForLead($social, $igLead, null, null, false, null, false, true);
+        $this->assertEquals('store_preview', $igAsset->variant);
+        $this->assertEquals('amaka-wigs-studio', $igAsset->slug);
+        $this->assertCount(2, $igAsset->findings['products']);
+        $this->assertEquals('₦35,000', $igAsset->findings['products'][0]['price']);
+        $this->assertStringContainsString('/media/preview/amaka-wigs-studio/item_1.jpg', $igAsset->findings['products'][0]['image']);
+        $this->assertStringContainsString('/media/preview/amaka-wigs-studio/logo.jpg', (string) $igAsset->findings['store_logo']);
+        \Illuminate\Support\Facades\Storage::disk('public')->assertExists('previews/amaka-wigs-studio/item_1.jpg');
+
+        $this->get('/media/preview/amaka-wigs-studio/item_1.jpg')->assertOk();
+        $this->get('/p/amaka-wigs-studio')
+            ->assertOk()
+            ->assertSee('Bone Straight 24 Inch Wig')
+            ->assertSee('₦35,000')
+            ->assertSee('/media/preview/amaka-wigs-studio/item_1.jpg', false);
+
+        // TikTok import -> parses NGN 65,000 -> ₦65,000 & caches cover locally
+        $ttLead = Lead::create([
+            'tenant_id' => $social->id,
+            'name' => 'Abuja Kicks',
+            'business_name' => 'Abuja Kicks Plug',
+            'phone' => '+2348035550602',
+            'social_handle' => '@abujakicksplug',
+            'website_url' => 'https://tiktok.com/@abujakicksplug',
+            'source' => 'social_search',
+            'stage' => 'discovered',
+            'metadata' => ['social_platform' => 'TikTok'],
+        ]);
+
+        $ttAsset = $analyzer->buildAssetForLead($social, $ttLead, null, null, false, null, false, true);
+        $this->assertEquals('store_preview', $ttAsset->variant);
+        $this->assertCount(1, $ttAsset->findings['products']);
+        $this->assertEquals('₦65,000', $ttAsset->findings['products'][0]['price']);
+        $this->assertStringContainsString('/media/preview/abuja-kicks-plug/item_1.jpg', $ttAsset->findings['products'][0]['image']);
+        \Illuminate\Support\Facades\Storage::disk('public')->assertExists('previews/abuja-kicks-plug/item_1.jpg');
     }
 }

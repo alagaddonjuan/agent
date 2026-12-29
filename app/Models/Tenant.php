@@ -153,6 +153,11 @@ class Tenant extends Model
         return PlatformSetting::current()->google_places_api_key ?: null;
     }
 
+    public function effectiveApifyToken(): ?string
+    {
+        return PlatformSetting::current()->apify_api_token ?: null;
+    }
+
     public function activeDiscoveryEngineLabel(): string
     {
         if (filled($this->effectiveGooglePlacesKey())) {

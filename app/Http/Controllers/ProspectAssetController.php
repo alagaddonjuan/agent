@@ -7,15 +7,15 @@ use App\Services\Q4iSenderService;
 use App\Services\WhatsAppCloudService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ProspectAssetController extends Controller
 {
     public function showPreview(Request $request, string $token): View
     {
-        $asset = ProspectAsset::with(['tenant', 'lead'])
-            ->where('token', $token)
-            ->firstOrFail();
+        $asset = ProspectAsset::findByIdentifier($token);
 
         $check = $this->isInternalOrBotVisit($request);
         if (!$check['skip']) {
@@ -33,9 +33,7 @@ class ProspectAssetController extends Controller
 
     public function showAudit(Request $request, string $token): View
     {
-        $asset = ProspectAsset::with(['tenant', 'lead'])
-            ->where('token', $token)
-            ->firstOrFail();
+        $asset = ProspectAsset::findByIdentifier($token);
 
         $check = $this->isInternalOrBotVisit($request);
         if (!$check['skip']) {
@@ -51,11 +49,19 @@ class ProspectAssetController extends Controller
         ]);
     }
 
+    public function servePreviewMedia(string $folder, string $file): StreamedResponse
+    {
+        $path = "previews/{$folder}/{$file}";
+        abort_unless(Storage::disk('public')->exists($path), 404);
+
+        return Storage::disk('public')->response($path, null, [
+            'Cache-Control' => 'public, max-age=604800',
+        ]);
+    }
+
     public function trackClick(Request $request, string $token, string $action, WhatsAppCloudService $whatsapp): RedirectResponse
     {
-        $asset = ProspectAsset::with(['tenant', 'lead'])
-            ->where('token', $token)
-            ->firstOrFail();
+        $asset = ProspectAsset::findByIdentifier($token);
 
         $tenant = $asset->tenant;
         $lead = $asset->lead;

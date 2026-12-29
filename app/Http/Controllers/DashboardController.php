@@ -937,6 +937,7 @@ class DashboardController extends Controller
             'whatsapp_verify_token' => ['nullable', 'string', 'max:128'],
             'whatsapp_access_token' => ['nullable', 'string', 'max:1000'],
             'google_places_api_key' => ['nullable', 'string', 'max:500'],
+            'apify_api_token' => ['nullable', 'string', 'max:500'],
             'founder_alert_phone' => ['nullable', 'string', 'max:40'],
             'founder_alert_email' => ['nullable', 'email', 'max:180'],
             'auto_discovery_enabled' => ['nullable', 'boolean'],
@@ -946,8 +947,8 @@ class DashboardController extends Controller
         $updates = [
             'ai_model_fast' => $data['ai_model_fast'],
             'ai_model_reasoning' => $data['ai_model_reasoning'],
-            'at_username' => $data['at_username'] ?: 'q4gl-ml',
-            'at_api_url' => $data['at_api_url'] ?: 'https://api.africastalking.com/version1/messaging',
+            'at_username' => ($data['at_username'] ?? null) ?: 'q4gl-ml',
+            'at_api_url' => ($data['at_api_url'] ?? null) ?: 'https://api.africastalking.com/version1/messaging',
             'at_sender_transactional' => $data['at_sender_transactional'] ?? null,
             'at_sender_promotional' => $data['at_sender_promotional'] ?? null,
             'whatsapp_waba_id' => $data['whatsapp_waba_id'] ?? null,
@@ -971,6 +972,9 @@ class DashboardController extends Controller
         }
         if (filled($data['google_places_api_key'] ?? null)) {
             $updates['google_places_api_key'] = $data['google_places_api_key'];
+        }
+        if (filled($data['apify_api_token'] ?? null)) {
+            $updates['apify_api_token'] = $data['apify_api_token'];
         }
 
         $global->update($updates);
