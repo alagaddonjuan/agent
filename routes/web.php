@@ -55,11 +55,13 @@ Route::middleware('auth')->prefix('app')->name('app.')->group(function () {
 
     Route::get('/inbox', [DashboardController::class, 'inbox'])->name('inbox');
     Route::post('/inbox/simulate', [DashboardController::class, 'simulateInbound'])->name('inbox.simulate');
+    Route::post('/inbox/poll-email', [DashboardController::class, 'pollEmailReplies'])->name('inbox.poll-email');
     Route::post('/inbox/{conversation}/reply', [DashboardController::class, 'sendHumanReply'])->name('inbox.reply');
     Route::post('/inbox/{conversation}/toggle-autopilot', [DashboardController::class, 'toggleAutopilot'])->name('inbox.toggle');
 
     Route::get('/brain', [DashboardController::class, 'brain'])->name('brain');
     Route::post('/brain', [DashboardController::class, 'updateBrain'])->name('brain.update');
+    Route::post('/brain/auto-study', [DashboardController::class, 'autoStudyBrain'])->name('brain.auto-study');
 
     Route::get('/webhooks', [DashboardController::class, 'webhooks'])->name('webhooks');
     Route::post('/webhooks/rotate', [DashboardController::class, 'rotateWebhookSecret'])->name('webhooks.rotate');

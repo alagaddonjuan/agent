@@ -849,4 +849,129 @@ class GeminiAgentService
             'sandbox_mode' => true,
         ];
     }
+
+    /**
+     * Auto-study a business website summary and synthesize a structured Product Brain + discovery queries.
+     *
+     * @return array{product_brain: array<string, mixed>, discovery_queries: array<int, string>, sandbox_mode: bool}
+     */
+    public function studyWebsiteToProductBrain(Tenant $tenant, string $url, string $pageSummary): array
+    {
+        $apiKey = $tenant->effectiveGeminiKey();
+        $model = $tenant->effectiveAiModelReasoning();
+
+        if ($apiKey && trim($pageSummary) !== '') {
+            $systemInstruction = "You are a senior GTM & product positioning strategist building a sales Product Brain for Q4I Growth.\n"
+                . "Study the provided website content accurately and extract clear, factual positioning, pricing, ICP, offer hook, objection handlers, and lead-discovery search keywords.\n"
+                . "Never invent third-party courier names or unverified claims. If pricing isn't visible, summarize the visible offer cleanly and note 'Confirm pricing in Product Brain'.";
+
+            $prompt = "Workspace Name: {$tenant->name}\n"
+                . "Website URL: {$url}\n\n"
+                . "Extracted Website Content:\n{$pageSummary}\n\n"
+                . "Return structured JSON for the Product Brain and 3-5 niche search queries for finding ideal buyers.";
+
+            $schema = [
+                'type' => 'object',
+                'properties' => [
+                    'positioning' => ['type' => 'string'],
+                    'pricing' => ['type' => 'string'],
+                    'offer_hook' => ['type' => 'string'],
+                    'icp' => ['type' => 'string'],
+                    'tone' => ['type' => 'string'],
+                    'onboarding_url' => ['type' => 'string'],
+                    'payout_terms' => ['type' => 'string'],
+                    'discovery_queries' => [
+                        'type' => 'array',
+                        'items' => ['type' => 'string'],
+                    ],
+                    'objections' => [
+                        'type' => 'array',
+                        'items' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'key' => ['type' => 'string'],
+                                'response' => ['type' => 'string'],
+                            ],
+                            'required' => ['key', 'response'],
+                        ],
+                    ],
+                ],
+                'required' => ['positioning', 'pricing', 'offer_hook', 'icp', 'tone', 'discovery_queries', 'objections'],
+            ];
+
+            $res = $this->callStructured($apiKey, $model, $systemInstruction, $prompt, $schema);
+            if ($res !== null) {
+                $objectionsMap = [];
+                foreach (($res['objections'] ?? []) as $item) {
+                    if (is_array($item) && filled($item['key'] ?? null) && filled($item['response'] ?? null)) {
+                        $objectionsMap[(string) \Illuminate\Support\Str::slug($item['key'], '_')] = trim((string) $item['response']);
+                    }
+                }
+
+                $queries = array_values(array_filter(array_map(
+                    fn ($q) => trim((string) $q),
+                    (array) ($res['discovery_queries'] ?? [])
+                )));
+
+                return [
+                    'product_brain' => [
+                        'positioning' => trim((string) ($res['positioning'] ?? '')),
+                        'pricing' => trim((string) ($res['pricing'] ?? 'Confirm pricing in Product Brain.')),
+                        'offer_hook' => trim((string) ($res['offer_hook'] ?? '')),
+                        'icp' => trim((string) ($res['icp'] ?? '')),
+                        'tone' => trim((string) ($res['tone'] ?? 'Warm, direct, conversion-focused business English.')),
+                        'onboarding_url' => (filled($res['onboarding_url'] ?? null) && filter_var($res['onboarding_url'], FILTER_VALIDATE_URL))
+                            ? trim((string) $res['onboarding_url'])
+                            : $url,
+                        'action_api_url' => (string) ($tenant->product_brain['action_api_url'] ?? ''),
+                        'payout_terms' => trim((string) ($res['payout_terms'] ?? '')),
+                        'objections' => $objectionsMap,
+                    ],
+                    'discovery_queries' => array_slice($queries, 0, 5),
+                    'sandbox_mode' => false,
+                ];
+            }
+        }
+
+        // Deterministic fallback grounded in extracted website metadata
+        $lines = array_values(array_filter(array_map('trim', explode("\n", $pageSummary))));
+        $titleLine = '';
+        $descLine = '';
+        $priceLine = '';
+        foreach ($lines as $line) {
+            if (str_starts_with($line, 'Title:')) {
+                $titleLine = trim(substr($line, 6));
+            } elseif (str_starts_with($line, 'Description:')) {
+                $descLine = trim(substr($line, 12));
+            } elseif (str_starts_with($line, 'Prices/Offers:')) {
+                $priceLine = trim(substr($line, 14));
+            }
+        }
+
+        $positioning = $descLine !== ''
+            ? $descLine
+            : ($titleLine !== '' ? "{$tenant->name} — {$titleLine}" : "High-converting growth & sales workspace for {$tenant->name}.");
+
+        $baseQuery = strtolower(preg_replace('/\b(ltd|limited|llc|ng|com|official|the|and|for)\b/i', '', $tenant->name) ?? $tenant->name);
+        $baseQuery = trim(preg_replace('/\s+/', ' ', $baseQuery) ?? $baseQuery) ?: 'business owner';
+
+        return [
+            'product_brain' => [
+                'positioning' => $positioning,
+                'pricing' => $priceLine !== '' ? "Detected on site: {$priceLine}" : "See {$url} for current plans & pricing — confirm exact fees here.",
+                'offer_hook' => "Instant personalized preview & guided WhatsApp onboarding for {$tenant->name}.",
+                'icp' => "Active SMEs, buyers, and decision-makers looking for {$tenant->name} solutions in Nigeria & worldwide.",
+                'tone' => 'Clear, helpful, direct business English with zero fluff.',
+                'onboarding_url' => $url,
+                'action_api_url' => (string) ($tenant->product_brain['action_api_url'] ?? ''),
+                'payout_terms' => "Direct onboarding via {$url}.",
+                'objections' => [
+                    'pricing' => "Check current plans at {$url} or ask for a tailored walkthrough on WhatsApp.",
+                    'trust' => "Built & supported directly by the {$tenant->name} team — reply anytime to speak with a specialist.",
+                ],
+            ],
+            'discovery_queries' => [$baseQuery, "{$baseQuery} buyer", 'small business owner'],
+            'sandbox_mode' => true,
+        ];
+    }
 }

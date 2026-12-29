@@ -12,12 +12,13 @@ class CloserOrchestratorService
     public function __construct(
         protected GeminiAgentService $gemini,
         protected WhatsAppCloudService $whatsapp,
-        protected FollowupEngineService $followups
+        protected FollowupEngineService $followups,
+        protected Q4iSenderService $sender
     ) {
     }
 
     /**
-     * Handle an inbound message from WhatsApp Cloud API, Dashboard Simulator, or Web Widget.
+     * Handle an inbound message from WhatsApp Cloud API, Email (IMAP), Dashboard Simulator, or Web Widget.
      */
     public function handleInbound(
         Tenant $tenant,
@@ -30,7 +31,9 @@ class CloserOrchestratorService
         ?Lead $existingLead = null,
         ?Conversation $existingConversation = null,
         ?array $media = null,
-        bool $sendViaWhatsApp = true
+        bool $sendViaWhatsApp = true,
+        ?string $replySubject = null,
+        bool $sendViaEmail = true
     ): array {
         $lead = $existingLead;
         if (!$lead) {
@@ -111,6 +114,17 @@ class CloserOrchestratorService
                 $sendResult = $this->whatsapp->sendTextMessage($tenant, $lead->phone, $confirmText);
                 $deliveryStatus = $sendResult['status'];
                 $outboundExternalId = $sendResult['external_message_id'];
+            } elseif ($channel === 'email' && $sendViaEmail && filled($lead->email)) {
+                $subj = $replySubject ? (str_starts_with(strtolower($replySubject), 're:') ? $replySubject : "Re: {$replySubject}") : "Re: {$tenant->name}";
+                $sendResult = $this->sender->sendEmail(
+                    toEmail: $lead->email,
+                    subject: $subj,
+                    body: $confirmText,
+                    tenant: $tenant,
+                    eyebrow: 'Unsubscribed',
+                    headline: "You've been removed"
+                );
+                $deliveryStatus = $sendResult['status'] ?? ($sendResult['ok'] ? 'sent' : 'failed');
             } elseif ($channel === 'widget') {
                 $deliveryStatus = 'delivered';
             }
@@ -166,6 +180,18 @@ class CloserOrchestratorService
             $sendResult = $this->whatsapp->sendTextMessage($tenant, $lead->phone, $ai['reply']);
             $deliveryStatus = $sendResult['status'];
             $outboundExternalId = $sendResult['external_message_id'];
+        } elseif ($channel === 'email' && $sendViaEmail && filled($lead->email)) {
+            $subj = $replySubject ? (str_starts_with(strtolower($replySubject), 're:') ? $replySubject : "Re: {$replySubject}") : "Re: {$tenant->name}";
+            $sendResult = $this->sender->sendEmail(
+                toEmail: $lead->email,
+                subject: $subj,
+                body: $ai['reply'],
+                tenant: $tenant,
+                waUrl: $this->whatsapp->buildHandoffUrl($tenant, "Hi {$tenant->name}! Continuing our email conversation."),
+                eyebrow: 'Reply from Q4I Closer',
+                headline: $subj
+            );
+            $deliveryStatus = $sendResult['status'] ?? ($sendResult['ok'] ? 'sent' : 'failed');
         } elseif ($channel === 'widget') {
             $deliveryStatus = 'delivered';
         }

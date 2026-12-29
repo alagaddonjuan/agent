@@ -729,7 +729,18 @@ class DashboardController extends Controller
             ->with('status', $statusMsg);
     }
 
-    public function sendHumanReply(Request $request, Conversation $conversation, WhatsAppCloudService $whatsapp)
+    public function pollEmailReplies(Request $request, \App\Services\EmailReplyPollerService $poller)
+    {
+        $stats = $poller->poll(20);
+
+        if (!$stats['ok']) {
+            return back()->withErrors(['imap' => $stats['error'] ?? 'IMAP check failed.']);
+        }
+
+        return back()->with('status', "Checked {$stats['checked']} unread email(s): {$stats['matched']} matched lead(s), {$stats['replied']} AI reply(ies) sent, {$stats['ignored']} ignored.");
+    }
+
+    public function sendHumanReply(Request $request, Conversation $conversation, WhatsAppCloudService $whatsapp, Q4iSenderService $sender)
     {
         $tenant = $this->activeTenant($request);
         abort_if($conversation->tenant_id !== $tenant->id, 404);
@@ -744,6 +755,17 @@ class DashboardController extends Controller
             $send = $whatsapp->sendTextMessage($tenant, $conversation->lead->phone, $data['body']);
             $status = $send['status'];
             $extId = $send['external_message_id'];
+        } elseif ($conversation->channel === 'email' && filled($conversation->lead?->email)) {
+            $send = $sender->sendEmail(
+                toEmail: $conversation->lead->email,
+                subject: "Re: {$tenant->name}",
+                body: $data['body'],
+                tenant: $tenant,
+                waUrl: $whatsapp->buildHandoffUrl($tenant, "Hi {$tenant->name}! Continuing our email chat."),
+                eyebrow: 'Reply from Q4I Team',
+                headline: "Re: {$tenant->name}"
+            );
+            $status = $send['status'] ?? ($send['ok'] ? 'sent' : 'failed');
         }
 
         Message::create([
@@ -780,6 +802,40 @@ class DashboardController extends Controller
 
         return redirect()->route('app.inbox', ['conversation' => $conversation->id])
             ->with('status', $enableAi ? 'AI Autopilot resumed for this conversation.' : 'Conversation switched to Human Takeover.');
+    }
+
+    public function autoStudyBrain(Request $request, ProspectAnalyzerService $analyzer)
+    {
+        $tenant = $this->activeTenant($request);
+        $data = $request->validate([
+            'url' => ['nullable', 'url', 'max:255'],
+        ]);
+
+        $url = trim((string) (($data['url'] ?? null) ?: $tenant->product_url));
+        $result = $analyzer->studyWebsiteForBrain($tenant, $url);
+
+        $updates = [
+            'product_brain' => array_merge($tenant->product_brain ?? [], $result['product_brain']),
+        ];
+        if (!empty($result['discovery_queries'])) {
+            $updates['discovery_queries'] = $result['discovery_queries'];
+        }
+        $tenant->update($updates);
+
+        Q4iSenderService::recordActivity(
+            tenant: $tenant,
+            category: 'system',
+            title: "Auto-Studied Website for Product Brain: {$tenant->name}",
+            details: $result['fetched']
+                ? "Analyzed {$url} and populated positioning, pricing, ICP, objections, and discovery keywords."
+                : "Could not fetch live HTML from {$url}; populated starter Product Brain from URL metadata.",
+            channel: 'system',
+            status: $result['fetched'] ? 'success' : 'warning'
+        );
+
+        return redirect()->route('app.brain')->with('status', $result['fetched']
+            ? "Auto-studied {$url} and populated {$tenant->name}'s Product Brain & search keywords!"
+            : "Saved starter Product Brain for {$url} (live site unreachable — please review fields below).");
     }
 
     public function brain(Request $request)
@@ -938,6 +994,12 @@ class DashboardController extends Controller
             'whatsapp_access_token' => ['nullable', 'string', 'max:1000'],
             'google_places_api_key' => ['nullable', 'string', 'max:500'],
             'apify_api_token' => ['nullable', 'string', 'max:500'],
+            'imap_host' => ['nullable', 'string', 'max:180'],
+            'imap_port' => ['nullable', 'integer', 'min:1', 'max:65535'],
+            'imap_encryption' => ['nullable', 'in:ssl,tls,none'],
+            'imap_username' => ['nullable', 'string', 'max:180'],
+            'imap_password' => ['nullable', 'string', 'max:500'],
+            'email_auto_reply_enabled' => ['nullable', 'boolean'],
             'founder_alert_phone' => ['nullable', 'string', 'max:40'],
             'founder_alert_email' => ['nullable', 'email', 'max:180'],
             'auto_discovery_enabled' => ['nullable', 'boolean'],
@@ -955,6 +1017,11 @@ class DashboardController extends Controller
             'whatsapp_phone_number_id' => $data['whatsapp_phone_number_id'] ?? null,
             'whatsapp_display_number' => $data['whatsapp_display_number'] ?? '+2349045936806',
             'whatsapp_verify_token' => $data['whatsapp_verify_token'] ?? 'q4i_global_verify_2026',
+            'imap_host' => $data['imap_host'] ?? $global->imap_host,
+            'imap_port' => (int) ($data['imap_port'] ?? ($global->imap_port ?: 993)),
+            'imap_encryption' => $data['imap_encryption'] ?? ($global->imap_encryption ?: 'ssl'),
+            'imap_username' => $data['imap_username'] ?? $global->imap_username,
+            'email_auto_reply_enabled' => $request->boolean('email_auto_reply_enabled'),
             'founder_alert_phone' => $data['founder_alert_phone'] ?? null,
             'founder_alert_email' => $data['founder_alert_email'] ?? null,
             'auto_discovery_enabled' => $request->boolean('auto_discovery_enabled'),
@@ -975,6 +1042,9 @@ class DashboardController extends Controller
         }
         if (filled($data['apify_api_token'] ?? null)) {
             $updates['apify_api_token'] = $data['apify_api_token'];
+        }
+        if (filled($data['imap_password'] ?? null)) {
+            $updates['imap_password'] = $data['imap_password'];
         }
 
         $global->update($updates);
@@ -1246,7 +1316,7 @@ class DashboardController extends Controller
         return redirect()->route('app.overview')->with('status', "Cleared all demo data for {$tenant->name}. Workspace is now 100% live & clean!");
     }
 
-    public function storeTenant(Request $request)
+    public function storeTenant(Request $request, ProspectAnalyzerService $analyzer)
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:150'],
@@ -1254,6 +1324,7 @@ class DashboardController extends Controller
             'product_url' => ['required', 'url', 'max:255'],
             'monthly_price_ngn' => ['nullable', 'numeric', 'min:0'],
             'external_crm_id' => ['nullable', 'string', 'max:100'],
+            'auto_study' => ['nullable', 'boolean'],
         ]);
 
         $slug = Str::slug(($data['slug'] ?? null) ?: $data['name']);
@@ -1283,8 +1354,21 @@ class DashboardController extends Controller
             ],
         ]);
 
+        $studied = false;
+        if ($request->boolean('auto_study')) {
+            $study = $analyzer->studyWebsiteForBrain($tenant, $data['product_url']);
+            $updates = ['product_brain' => $study['product_brain']];
+            if (!empty($study['discovery_queries'])) {
+                $updates['discovery_queries'] = $study['discovery_queries'];
+            }
+            $tenant->update($updates);
+            $studied = (bool) $study['fetched'];
+        }
+
         $request->session()->put('valtora_active_tenant_id', $tenant->id);
 
-        return redirect()->route('app.brain')->with('status', "Created workspace {$tenant->name} ({$tenant->slug}). Complete its Product Brain below!");
+        return redirect()->route('app.brain')->with('status', $studied
+            ? "Created workspace {$tenant->name} ({$tenant->slug}) and auto-studied {$data['product_url']} to populate its Product Brain!"
+            : "Created workspace {$tenant->name} ({$tenant->slug}). Complete its Product Brain below!");
     }
 }

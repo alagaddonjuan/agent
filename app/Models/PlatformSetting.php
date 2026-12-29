@@ -22,6 +22,12 @@ class PlatformSetting extends Model
         'whatsapp_verify_token',
         'google_places_api_key',
         'apify_api_token',
+        'imap_host',
+        'imap_port',
+        'imap_encryption',
+        'imap_username',
+        'imap_password',
+        'email_auto_reply_enabled',
         'founder_alert_phone',
         'founder_alert_email',
         'auto_discovery_enabled',
@@ -34,6 +40,7 @@ class PlatformSetting extends Model
         'whatsapp_access_token',
         'google_places_api_key',
         'apify_api_token',
+        'imap_password',
     ];
 
     protected function casts(): array
@@ -44,6 +51,9 @@ class PlatformSetting extends Model
             'whatsapp_access_token' => 'encrypted',
             'google_places_api_key' => 'encrypted',
             'apify_api_token' => 'encrypted',
+            'imap_password' => 'encrypted',
+            'imap_port' => 'integer',
+            'email_auto_reply_enabled' => 'boolean',
             'auto_discovery_enabled' => 'boolean',
             'auto_followup_enabled' => 'boolean',
         ];

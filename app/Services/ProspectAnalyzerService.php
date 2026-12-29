@@ -1164,8 +1164,154 @@ class ProspectAnalyzerService
     }
 
     /**
-     * Import real public Instagram or TikTok profile avatar, bio, and latest 6 post photos via Apify
-     * and cache them locally so storefront previews never suffer from expiring social CDN URLs.
+     * Detect holiday/closure/dispatch/giveaway announcement flyers on Instagram & TikTok
+     * so real product photos always lead inside /p/{slug} storefronts.
+     */
+    public function isAnnouncementPost(string $caption): bool
+    {
+        $lower = strtolower(trim($caption));
+        if ($lower === '') {
+            return false;
+        }
+
+        $patterns = [
+            'closing for the year',
+            'we will be closed',
+            'we are closed',
+            'holiday notice',
+            'public notice',
+            'dispatch notice',
+            'orders deadline',
+            'cut off',
+            'cut-off',
+            'office closed',
+            'store closed',
+            'disclaimer',
+            'giveaway',
+            'important notice',
+            'merry christmas',
+            'happy new year',
+            'eid mubarak',
+            'counting down',
+            'vacation',
+            'resuming',
+            'bank details',
+            'scam alert',
+            'public holiday',
+            'all orders placed today will be dispatched',
+            'working hours',
+        ];
+
+        foreach ($patterns as $phrase) {
+            if (str_contains($lower, $phrase)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Score a social post caption so priced real-product posts rank above generic lifestyle posts.
+     */
+    protected function scoreSocialProductPost(string $caption, string $title, string $price): int
+    {
+        $score = 0;
+        if ($price !== 'Escrow Ready') {
+            $score += 10;
+        }
+        if (preg_match('/\b(wig|hair|dress|shirt|shoe|bag|serum|cream|watch|sneaker|arrival|restock|lace|chinos|suit|perfume|size|collection|bundle|loafers|heels|frontal|closure|closure|jacket|polo|trouser|gown|abaya|lip|gloss|skincare|soap|oil|cologne)\b/i', $caption)) {
+            $score += 4;
+        }
+        if (!str_starts_with($title, 'Featured Item') && !str_starts_with($title, 'Featured Drop')) {
+            $score += 2;
+        }
+
+        return $score;
+    }
+
+    /**
+     * Fetch a website URL, summarize its key copy/headings/prices, and synthesize a Product Brain via AI.
+     *
+     * @return array{ok: bool, fetched: bool, product_brain: array<string, mixed>, discovery_queries: array<int, string>, sandbox_mode: bool}
+     */
+    public function studyWebsiteForBrain(Tenant $tenant, string $url): array
+    {
+        $url = trim($url);
+        $fetched = false;
+        $rawHtml = '';
+
+        if ($this->isSafePublicUrl($url)) {
+            $scan = $this->fetchSingleWebsite($url, 8);
+            if (!empty($scan['html']) && ($scan['status'] ?? 0) >= 200 && ($scan['status'] ?? 0) < 400) {
+                $fetched = true;
+                $rawHtml = (string) $scan['html'];
+            }
+        }
+
+        $title = '';
+        $desc = '';
+        $headings = [];
+        $prices = [];
+        $bodyText = '';
+
+        if ($rawHtml !== '') {
+            if (preg_match('/<title[^>]*>(.*?)<\/title>/is', $rawHtml, $tm)) {
+                $title = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($tm[1]))) ?? '');
+            }
+            if (preg_match('/<meta[^>]+name=["\']description["\'][^>]+content=["\']([^"\']+)["\']/i', $rawHtml, $dm)) {
+                $desc = trim(html_entity_decode($dm[1]));
+            } elseif (preg_match('/<meta[^>]+property=["\']og:description["\'][^>]+content=["\']([^"\']+)["\']/i', $rawHtml, $ogm)) {
+                $desc = trim(html_entity_decode($ogm[1]));
+            }
+            if (preg_match_all('/<h[1-3][^>]*>(.*?)<\/h[1-3]>/is', $rawHtml, $hm)) {
+                foreach (array_slice($hm[1], 0, 10) as $hRaw) {
+                    $cleanH = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($hRaw))) ?? '');
+                    if ($cleanH !== '' && strlen($cleanH) <= 120) {
+                        $headings[] = $cleanH;
+                    }
+                }
+            }
+            if (preg_match_all('/(?:₦|NGN|GHS|\$|£)\s?\d[\d,\.]*(?:\/mo|\/month|\/yr)?|\d+(?:\.\d+)?%\s*(?:fee|escrow|commission|per\s+ticket)?/iu', $rawHtml, $pm)) {
+                $prices = array_values(array_unique(array_slice(array_map('trim', $pm[0]), 0, 10)));
+            }
+
+            $stripped = preg_replace('/<(script|style|noscript|svg)[^>]*>.*?<\/\1>/is', ' ', $rawHtml) ?? $rawHtml;
+            $bodyText = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($stripped))) ?? '');
+            $bodyText = mb_substr($bodyText, 0, 4000);
+        }
+
+        $summaryParts = [];
+        if ($title !== '') {
+            $summaryParts[] = "Title: {$title}";
+        }
+        if ($desc !== '') {
+            $summaryParts[] = "Description: {$desc}";
+        }
+        if (!empty($headings)) {
+            $summaryParts[] = 'Headings: ' . implode(' | ', $headings);
+        }
+        if (!empty($prices)) {
+            $summaryParts[] = 'Prices/Offers: ' . implode(', ', $prices);
+        }
+        if ($bodyText !== '') {
+            $summaryParts[] = "Body Excerpt: {$bodyText}";
+        }
+
+        $aiResult = $this->gemini->studyWebsiteToProductBrain($tenant, $url, implode("\n", $summaryParts));
+
+        return [
+            'ok' => true,
+            'fetched' => $fetched,
+            'product_brain' => $aiResult['product_brain'],
+            'discovery_queries' => $aiResult['discovery_queries'],
+            'sandbox_mode' => $aiResult['sandbox_mode'],
+        ];
+    }
+
+    /**
+     * Import real public Instagram or TikTok profile avatar, bio, and top 6 REAL product post photos via Apify
+     * (filtering out holiday/closure/dispatch announcement flyers) and cache them locally.
      *
      * @return array{store_logo: ?string, bio_summary: ?string, products: array<int, array<string, mixed>>}
      */
@@ -1193,11 +1339,16 @@ class ProspectAnalyzerService
         $timeout = $fastBatch ? 9 : 16;
 
         try {
+            $avatarRemote = null;
+            $bio = null;
+            $candidates = [];
+            $announcementFallback = [];
+
             if ($isTikTok) {
                 $res = Http::timeout($timeout)->connectTimeout(4)
                     ->post("https://api.apify.com/v2/acts/clockworks~free-tiktok-scraper/run-sync-get-dataset-items?token=" . urlencode((string) $token), [
                         'profiles' => [$username],
-                        'resultsPerPage' => 6,
+                        'resultsPerPage' => 12,
                     ]);
                 if (!$res->successful()) {
                     Log::warning('Q4I Apify TikTok non-2xx', ['status' => $res->status(), 'username' => $username]);
@@ -1213,21 +1364,26 @@ class ProspectAnalyzerService
                 $bio = filled($first['authorMeta']['signature'] ?? null) ? Str::limit(trim((string) $first['authorMeta']['signature']), 160, '...') : null;
                 $avatarRemote = $first['authorMeta']['avatar'] ?? null;
 
-                $urlMap = [];
-                if (is_string($avatarRemote) && $avatarRemote !== '') {
-                    $urlMap['logo'] = $avatarRemote;
-                }
-                $rawPosts = [];
-                foreach (array_slice($rows, 0, 6) as $i => $post) {
+                foreach (array_slice($rows, 0, 12) as $i => $post) {
                     if (!is_array($post)) {
                         continue;
                     }
                     $imgUrl = $post['videoMeta']['coverUrl'] ?? ($post['covers'][0] ?? null);
-                    if (is_string($imgUrl) && $imgUrl !== '') {
-                        $key = 'item_' . ($i + 1);
-                        $urlMap[$key] = $imgUrl;
-                        $parsed = $this->parseProductFromCaption((string) ($post['text'] ?? ''), 'Featured Drop #' . ($i + 1));
-                        $rawPosts[] = ['key' => $key, 'title' => $parsed['title'], 'price' => $parsed['price']];
+                    if (!is_string($imgUrl) || $imgUrl === '') {
+                        continue;
+                    }
+                    $caption = (string) ($post['text'] ?? '');
+                    $parsed = $this->parseProductFromCaption($caption, 'Featured Drop #' . ($i + 1));
+                    $entry = [
+                        'img' => $imgUrl,
+                        'title' => $parsed['title'],
+                        'price' => $parsed['price'],
+                        'score' => $this->scoreSocialProductPost($caption, $parsed['title'], $parsed['price']),
+                    ];
+                    if ($this->isAnnouncementPost($caption)) {
+                        $announcementFallback[] = $entry;
+                    } else {
+                        $candidates[] = $entry;
                     }
                 }
             } elseif ($isInstagram) {
@@ -1249,25 +1405,46 @@ class ProspectAnalyzerService
                 $bio = filled($profile['biography'] ?? null) ? Str::limit(trim((string) $profile['biography']), 160, '...') : null;
                 $avatarRemote = $profile['profilePicUrlHD'] ?? ($profile['profilePicUrl'] ?? null);
 
-                $urlMap = [];
-                if (is_string($avatarRemote) && $avatarRemote !== '') {
-                    $urlMap['logo'] = $avatarRemote;
-                }
-                $rawPosts = [];
-                foreach (array_slice((array) ($profile['latestPosts'] ?? []), 0, 6) as $i => $post) {
+                foreach (array_slice((array) ($profile['latestPosts'] ?? []), 0, 12) as $i => $post) {
                     if (!is_array($post)) {
                         continue;
                     }
                     $imgUrl = $post['displayUrl'] ?? ($post['images'][0] ?? null);
-                    if (is_string($imgUrl) && $imgUrl !== '') {
-                        $key = 'item_' . ($i + 1);
-                        $urlMap[$key] = $imgUrl;
-                        $parsed = $this->parseProductFromCaption((string) ($post['caption'] ?? ''), 'Featured Item #' . ($i + 1));
-                        $rawPosts[] = ['key' => $key, 'title' => $parsed['title'], 'price' => $parsed['price']];
+                    if (!is_string($imgUrl) || $imgUrl === '') {
+                        continue;
+                    }
+                    $caption = (string) ($post['caption'] ?? '');
+                    $parsed = $this->parseProductFromCaption($caption, 'Featured Item #' . ($i + 1));
+                    $entry = [
+                        'img' => $imgUrl,
+                        'title' => $parsed['title'],
+                        'price' => $parsed['price'],
+                        'score' => $this->scoreSocialProductPost($caption, $parsed['title'], $parsed['price']),
+                    ];
+                    if ($this->isAnnouncementPost($caption)) {
+                        $announcementFallback[] = $entry;
+                    } else {
+                        $candidates[] = $entry;
                     }
                 }
             } else {
                 return $empty;
+            }
+
+            // Rank product posts highest; only fall back to announcements if literally zero product posts existed
+            $pool = !empty($candidates) ? $candidates : $announcementFallback;
+            usort($pool, fn (array $a, array $b) => $b['score'] <=> $a['score']);
+            $selected = array_slice($pool, 0, 6);
+
+            $urlMap = [];
+            if (is_string($avatarRemote) && $avatarRemote !== '') {
+                $urlMap['logo'] = $avatarRemote;
+            }
+            $rawPosts = [];
+            foreach ($selected as $i => $entry) {
+                $key = 'item_' . ($i + 1);
+                $urlMap[$key] = $entry['img'];
+                $rawPosts[] = ['key' => $key, 'title' => $entry['title'], 'price' => $entry['price']];
             }
 
             $cached = $this->cacheRemoteImagesLocally($urlMap, $folder);

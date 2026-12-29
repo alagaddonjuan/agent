@@ -1027,4 +1027,219 @@ class ValtoraPhaseThreeTest extends TestCase
         $this->assertStringContainsString('/media/preview/abuja-kicks-plug/item_1.jpg', $ttAsset->findings['products'][0]['image']);
         \Illuminate\Support\Facades\Storage::disk('public')->assertExists('previews/abuja-kicks-plug/item_1.jpg');
     }
+
+    public function test_apify_filters_out_holiday_and_dispatch_announcement_posts_so_real_products_lead(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+        \App\Models\PlatformSetting::current()->update(['apify_api_token' => 'apify_api_filter_test']);
+
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+        $fakeJpg = "\xFF\xD8\xFF\xE0" . str_repeat('B', 64);
+
+        Http::fake([
+            'https://api.apify.com/v2/acts/apify~instagram-profile-scraper/*' => Http::response([
+                [
+                    'biography' => 'Lagos wig brand specializing in 100% premium HD lace wigs.',
+                    'profilePicUrlHD' => 'https://scontent.example.com/hc-logo.jpg',
+                    'latestPosts' => [
+                        ['displayUrl' => 'https://scontent.example.com/notice-1.jpg', 'caption' => 'We are counting down! We will be CLOSED from Tues 29th Dec to Wed 13th Jan 2027.'],
+                        ['displayUrl' => 'https://scontent.example.com/notice-2.jpg', 'caption' => 'HURRY UP! IG/WhatsApp Orders deadline Tuesday 29th Dec by 5PM.'],
+                        ['displayUrl' => 'https://scontent.example.com/notice-3.jpg', 'caption' => 'All Orders placed today will be DISPATCHED on 30th Wednesday Morning.'],
+                        ['displayUrl' => 'https://scontent.example.com/wig-1.jpg', 'caption' => 'NEW ARRIVAL: 6x5 HD Lace Unit Wig ₦85,000 #lagoswigs'],
+                        ['displayUrl' => 'https://scontent.example.com/wig-2.jpg', 'caption' => 'Silky Bone Straight Bob Wig N55k DM to order'],
+                    ],
+                ],
+            ], 200),
+            'https://scontent.example.com/*' => Http::response($fakeJpg, 200, ['Content-Type' => 'image/jpeg']),
+        ]);
+
+        $lead = Lead::create([
+            'tenant_id' => $social->id,
+            'name' => 'The Hair Caterers',
+            'business_name' => 'The Hair Caterers',
+            'social_handle' => '@thehaircaterers',
+            'website_url' => 'https://instagram.com/thehaircaterers',
+            'source' => 'social_search',
+            'stage' => 'discovered',
+            'metadata' => ['social_platform' => 'Instagram'],
+        ]);
+
+        $asset = app(ProspectAnalyzerService::class)->buildAssetForLead($social, $lead, null, null, false, null, false, true);
+        $products = $asset->findings['products'] ?? [];
+
+        $this->assertCount(2, $products);
+        $titles = implode(' ', array_column($products, 'title'));
+        $this->assertStringContainsString('Lace Unit Wig', $titles);
+        $this->assertStringContainsString('Bone Straight Bob Wig', $titles);
+        $this->assertStringNotContainsStringIgnoringCase('closed', $titles);
+        $this->assertStringNotContainsStringIgnoringCase('deadline', $titles);
+        $this->assertStringNotContainsStringIgnoringCase('dispatched', $titles);
+    }
+
+    public function test_auto_study_website_url_fills_product_brain_and_new_workspace_provisioning(): void
+    {
+        $admin = User::where('email', 'admin@q4iltd.com')->firstOrFail();
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+        \App\Models\PlatformSetting::current()->update(['gemini_api_key' => null]);
+
+        $hostingHtml = <<<HTML
+        <html>
+          <head>
+            <title>Q4I Hosting — Fast NVMe Cloud &amp; cPanel Hosting Nigeria</title>
+            <meta name="description" content="Deploy Laravel, WordPress, and business email on blazing-fast NVMe servers with free SSL and 24/7 Lagos support.">
+          </head>
+          <body>
+            <h1>Launch Your Site in 60 Seconds</h1>
+            <h2>Plans starting at ₦5,500/mo with free .com.ng domain</h2>
+            <p>Trusted by Nigerian startups, agencies, and e-commerce founders.</p>
+          </body>
+        </html>
+        HTML;
+
+        Http::fake([
+            'https://host.q4iltd.com*' => Http::response($hostingHtml, 200),
+        ]);
+
+        // 1. Existing workspace auto-study button on /app/brain
+        $this->actingAs($admin)->post('/app/tenant/switch', ['tenant_id' => $social->id]);
+        $this->actingAs($admin)
+            ->post('/app/brain/auto-study', ['url' => 'https://host.q4iltd.com'])
+            ->assertRedirect('/app/brain');
+
+        $freshBrain = $social->fresh()->product_brain;
+        $this->assertStringContainsString('NVMe servers', $freshBrain['positioning']);
+        $this->assertStringContainsString('5,500', $freshBrain['pricing']);
+        $this->assertNotEmpty($social->fresh()->discovery_queries);
+
+        // 2. Provisioning a new workspace with auto_study=1 populates its brain automatically
+        $this->actingAs($admin)
+            ->post('/app/tenants', [
+                'name' => 'Q4I Hosting',
+                'slug' => 'q4i-hosting',
+                'product_url' => 'https://host.q4iltd.com',
+                'monthly_price_ngn' => 75000,
+                'auto_study' => '1',
+            ])
+            ->assertRedirect('/app/brain');
+
+        $newTenant = Tenant::where('slug', 'q4i-hosting')->firstOrFail();
+        $this->assertStringContainsString('NVMe servers', $newTenant->product_brain['positioning']);
+        $this->assertStringContainsString('5,500', $newTenant->product_brain['pricing']);
+
+        // Brain page renders the 1-click Auto-Study card
+        $this->actingAs($admin)->get('/app/brain')
+            ->assertOk()
+            ->assertSee('Auto-Study Website URL')
+            ->assertSee('Auto-Study &amp; Fill Brain', false);
+    }
+
+    public function test_two_way_email_reply_closer_strips_quotes_skips_bounces_handles_stop_and_replies_from_inbox(): void
+    {
+        $admin = User::where('email', 'admin@q4iltd.com')->firstOrFail();
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+        \App\Models\PlatformSetting::current()->update(['gemini_api_key' => null]);
+
+        // Global Settings saves encrypted IMAP config
+        $this->actingAs($admin)->post('/app/settings/global', [
+            'ai_model_fast' => 'gemini-3.6-flash',
+            'ai_model_reasoning' => 'gemini-3.6-flash',
+            'imap_host' => 'mail.q4iltd.com',
+            'imap_port' => 993,
+            'imap_encryption' => 'ssl',
+            'imap_username' => 'hello@q4iltd.com',
+            'imap_password' => 'imap_secret_pass_123',
+            'email_auto_reply_enabled' => '1',
+        ])->assertRedirect('/app/settings?scope=global');
+
+        $global = \App\Models\PlatformSetting::current()->fresh();
+        $this->assertEquals('mail.q4iltd.com', $global->imap_host);
+        $this->assertEquals('imap_secret_pass_123', $global->imap_password);
+        $this->assertTrue($global->email_auto_reply_enabled);
+
+        $poller = app(\App\Services\EmailReplyPollerService::class);
+
+        // Quoted text & signatures stripped cleanly
+        $rawEmail = "How much is the monthly fee?\n\nOn Tue, Dec 29, 2026 at 10:00 AM Q4I Growth <hello@q4iltd.com> wrote:\n> Old pitch text\n> More quoted lines";
+        $this->assertEquals('How much is the monthly fee?', $poller->stripQuotedReply($rawEmail));
+
+        // Bounces & self emails ignored
+        $this->assertEquals('ignored', $poller->processInboundEmail([
+            'from_email' => 'mailer-daemon@q4iltd.com',
+            'subject' => 'Mail Delivery Failed',
+            'body' => 'Undeliverable',
+        ])['status']);
+        $this->assertEquals('ignored', $poller->processInboundEmail([
+            'from_email' => 'hello@q4iltd.com',
+            'subject' => 'Re: Test',
+            'body' => 'Self echo',
+        ])['status']);
+
+        $lead = Lead::create([
+            'tenant_id' => $social->id,
+            'name' => 'Bisi Ade',
+            'business_name' => 'Bisi Luxury Bags',
+            'email' => 'bisi@bisibags.ng',
+            'source' => 'google_places',
+            'stage' => 'conversing',
+            'last_contacted_at' => now()->subHour(),
+        ]);
+
+        \App\Models\FollowupSequence::create([
+            'tenant_id' => $social->id,
+            'lead_id' => $lead->id,
+            'step_number' => 1,
+            'channel' => 'email',
+            'scheduled_at' => now()->addHour(),
+            'status' => 'pending',
+        ]);
+
+        // Matching reply cancels pending follow-ups, logs email thread, and sends AI reply (simulated in tests)
+        $res = $poller->processInboundEmail([
+            'from_email' => 'bisi@bisibags.ng',
+            'from_name' => 'Bisi Ade',
+            'subject' => 'Re: Built a free Q4I Escrow store preview',
+            'body' => $rawEmail,
+            'message_id' => '<msg-001@bisibags.ng>',
+        ], true);
+
+        $this->assertEquals('replied', $res['status']);
+        $this->assertEquals(
+            'cancelled',
+            \App\Models\FollowupSequence::where('lead_id', $lead->id)->firstOrFail()->status
+        );
+
+        $conv = \App\Models\Conversation::where('lead_id', $lead->id)->where('channel', 'email')->firstOrFail();
+        $this->assertEquals(2, $conv->messages()->count());
+
+        // Duplicate Message-ID is safely skipped
+        $dup = $poller->processInboundEmail([
+            'from_email' => 'bisi@bisibags.ng',
+            'subject' => 'Re: Built a free Q4I Escrow store preview',
+            'body' => $rawEmail,
+            'message_id' => '<msg-001@bisibags.ng>',
+        ], true);
+        $this->assertEquals('duplicate_message_id', $dup['reason']);
+
+        // Human rep can reply manually from /app/inbox on the email thread
+        $this->actingAs($admin)->post('/app/tenant/switch', ['tenant_id' => $social->id]);
+        $this->actingAs($admin)->get('/app/inbox?conversation=' . $conv->id)
+            ->assertOk()
+            ->assertSee('Poll Email Replies')
+            ->assertSee('bisi@bisibags.ng');
+
+        $this->actingAs($admin)
+            ->post("/app/inbox/{$conv->id}/reply", ['body' => 'Happy to walk you through it today!'])
+            ->assertRedirect();
+        $this->assertEquals('human_takeover', $conv->fresh()->status);
+
+        // STOP opt-out over email marks lead opted out cleanly
+        $stopRes = $poller->processInboundEmail([
+            'from_email' => 'bisi@bisibags.ng',
+            'subject' => 'Re: Unsubscribe',
+            'body' => 'STOP',
+            'message_id' => '<msg-002@bisibags.ng>',
+        ], true);
+        $this->assertEquals('matched_paused', $stopRes['status']);
+        $this->assertTrue($lead->fresh()->opted_out);
+    }
 }

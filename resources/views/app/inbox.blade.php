@@ -1,9 +1,16 @@
 @extends('layouts.app')
-@section('title', 'WhatsApp Closer')
+@section('title', 'Closer Inbox')
 @section('heading')
-  WhatsApp AI <span class="it">Closer</span> Inbox
+  AI <span class="it">Closer</span> Inbox (WhatsApp &amp; Email)
 @endsection
-@section('subheading', $activeTenant->name . ' · Test Q4I Neural objection handling live or take over VIP threads')
+@section('subheading', $activeTenant->name . ' · Handle WhatsApp & email replies automatically or take over VIP threads')
+
+@section('topbar_actions')
+  <form method="POST" action="{{ route('app.inbox.poll-email') }}">
+    @csrf
+    <button class="v-btn ghost sm" type="submit">↻ Poll Email Replies</button>
+  </form>
+@endsection
 
 @section('content')
   <div class="v-inbox">
@@ -41,7 +48,7 @@
       <div style="padding:14px 18px;border-bottom:1px solid var(--v-line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
         <div>
           <b style="font-size:15px">{{ $activeConversation?->lead?->name ?? 'New Simulated Thread' }}</b>
-          <div class="text-mute" style="font-size:12px">{{ $activeConversation?->lead?->phone ?? 'WhatsApp Sandbox' }} · {{ $activeConversation?->lead?->business_name }}</div>
+          <div class="text-mute" style="font-size:12px">{{ $activeConversation?->channel === 'email' ? ($activeConversation?->lead?->email ?? 'Email') : ($activeConversation?->lead?->phone ?? 'WhatsApp Sandbox') }} · {{ $activeConversation?->lead?->business_name }}</div>
         </div>
         @if($activeConversation)
           <form method="POST" action="{{ route('app.inbox.toggle', $activeConversation) }}">

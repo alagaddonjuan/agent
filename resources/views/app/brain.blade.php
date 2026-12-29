@@ -7,6 +7,22 @@
 
 @section('content')
   @php $brain = $activeTenant->product_brain ?? []; @endphp
+
+  <div class="v-card mb-3 rv">
+    <div class="v-card-hd flex-wrap gap-2">
+      <div>
+        <h3>✦ Auto-Study Website URL</h3>
+        <span class="mono">Paste any product or landing page URL — Q4I reads it and fills Positioning, Pricing, ICP, Objections &amp; Search Keywords automatically</span>
+      </div>
+      <span class="v-badge cyan">1-Click Setup</span>
+    </div>
+    <form method="POST" action="{{ route('app.brain.auto-study') }}" class="flex gap-2 flex-wrap">
+      @csrf
+      <input class="v-input" style="flex:1;min-width:220px" type="url" name="url" value="{{ old('url', $activeTenant->product_url) }}" placeholder="https://host.q4iltd.com" required>
+      <button class="v-btn ai sm" type="submit" data-mag>✦ Auto-Study &amp; Fill Brain</button>
+    </form>
+  </div>
+
   <form method="POST" action="{{ route('app.brain.update') }}">
     @csrf
     <div class="v-grid-2">

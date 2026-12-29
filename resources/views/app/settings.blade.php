@@ -99,6 +99,28 @@
           </div>
 
           <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px">
+            <span class="mono" style="color:var(--v-cyan)">2-Way Email Reply Closer (IMAP Inbox Polling)</span>
+          </div>
+          <div class="v-grid-equal" style="gap:12px">
+            <div class="v-field"><label class="v-label">IMAP Host</label><input class="v-input" name="imap_host" value="{{ old('imap_host', $globalSettings->imap_host) }}" placeholder="mail.q4iltd.com or imap.gmail.com"></div>
+            <div class="v-field"><label class="v-label">Port / Encryption</label>
+              <div class="flex gap-2">
+                <input class="v-input" style="width:90px" type="number" name="imap_port" value="{{ old('imap_port', $globalSettings->imap_port ?: 993) }}">
+                <select class="v-select" name="imap_encryption">
+                  <option value="ssl" {{ ($globalSettings->imap_encryption ?: 'ssl') === 'ssl' ? 'selected' : '' }}>SSL (993)</option>
+                  <option value="tls" {{ $globalSettings->imap_encryption === 'tls' ? 'selected' : '' }}>TLS (143)</option>
+                  <option value="none" {{ $globalSettings->imap_encryption === 'none' ? 'selected' : '' }}>None</option>
+                </select>
+              </div>
+            </div>
+            <div class="v-field"><label class="v-label">IMAP Username / Email</label><input class="v-input" name="imap_username" value="{{ old('imap_username', $globalSettings->imap_username) }}" placeholder="hello@q4iltd.com"></div>
+            <div class="v-field"><label class="v-label">IMAP Password (encrypted)</label><input class="v-input" type="password" name="imap_password" placeholder="{{ $globalSettings->imap_password ? '•••••••• Saved (encrypted)' : 'Mailbox / app password' }}"></div>
+          </div>
+          <div class="flex gap-4 flex-wrap mb-3" style="font-size:12.5px">
+            <label class="flex items-center gap-2 text-mute"><input type="checkbox" name="email_auto_reply_enabled" value="1" {{ $globalSettings->email_auto_reply_enabled ? 'checked' : '' }}> Auto-reply to matching prospect emails via Q4I Closer (cancels follow-ups automatically)</label>
+          </div>
+
+          <div style="border-top:1px solid var(--v-line);padding-top:14px;margin:14px 0 10px">
             <span class="mono" style="color:var(--v-cyan)">Global Founder Daily Progress Alerts</span>
           </div>
           <div class="v-grid-equal" style="gap:12px">
@@ -293,6 +315,7 @@
           <div class="v-field"><label class="v-label">Product Website URL *</label><input class="v-input" type="url" name="product_url" placeholder="https://host.q4iltd.com" required></div>
           <div class="v-field"><label class="v-label">Monthly Price (₦)</label><input class="v-input" type="number" name="monthly_price_ngn" value="75000"></div>
           <div class="v-field"><label class="v-label">External CRM ID</label><input class="v-input" name="external_crm_id" placeholder="crm_client_..."></div>
+          <label class="flex items-center gap-2 text-mute mb-3" style="font-size:12.5px"><input type="checkbox" name="auto_study" value="1" checked> Auto-study website URL &amp; populate Product Brain automatically</label>
           <button class="v-btn ai" style="width:100%" type="submit" data-mag>+ Provision Workspace</button>
         </form>
       </div>
@@ -326,7 +349,10 @@ Follow-Up Cadence Cron (+2h / +24h / +72h):
 php artisan q4i:run-followups
 
 Daily Regional Lead Hunter Cron (uses each workspace's batch size):
-php artisan q4i:discover-leads</div>
+php artisan q4i:discover-leads
+
+2-Way Email Reply Closer Cron (every 5 mins):
+php artisan q4i:poll-email-replies</div>
       </div>
     </div>
   </div>
