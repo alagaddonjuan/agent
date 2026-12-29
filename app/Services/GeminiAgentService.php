@@ -240,7 +240,7 @@ class GeminiAgentService
         $model = $tenant->effectiveAiModelFast();
         $endpoint = config('valtora.gemini.endpoint', 'https://generativelanguage.googleapis.com/v1beta/interactions');
         $revision = config('valtora.gemini.api_revision', '2026-05-20');
-        $timeout = max(45, (int) config('valtora.gemini.timeout', 45));
+        $timeout = min(32, max(20, (int) config('valtora.gemini.timeout', 32)));
 
         $systemInstruction = "You are a B2B & SME lead researcher and outbound strategist for {$tenant->name} ({$tenant->product_url}). "
             . 'Positioning: ' . ($brain['positioning'] ?? '') . ' '
@@ -321,7 +321,8 @@ class GeminiAgentService
         $model = $tenant->effectiveAiModelFast();
         $endpoint = config('valtora.gemini.endpoint', 'https://generativelanguage.googleapis.com/v1beta/interactions');
         $revision = config('valtora.gemini.api_revision', '2026-05-20');
-        $timeout = max(45, (int) config('valtora.gemini.timeout', 45));
+        $timeout = min(32, max(20, (int) config('valtora.gemini.timeout', 32)));
+        $effectiveLimit = max(1, min(8, $limit));
 
         $systemInstruction = "You are a social commerce & event organizer researcher for {$tenant->name} ({$tenant->product_url}). "
             . 'Pricing: ' . ($brain['pricing'] ?? '') . ' '
@@ -330,7 +331,7 @@ class GeminiAgentService
             . 'CRITICAL: Never invent or guess phone numbers, emails, or handles — return null if not publicly visible. '
             . 'Output ONLY a valid JSON array — no prose.';
 
-        $prompt = "Find up to {$limit} REAL public Instagram, TikTok, or Facebook {$niche} accounts actively operating in {$region}.\n"
+        $prompt = "Find up to {$effectiveLimit} REAL public Instagram, TikTok, or Facebook {$niche} accounts actively operating in {$region}.\n"
             . "Return ONLY a JSON array where each element has exact keys:\n"
             . "business_name (string), contact_name (string or null), phone (string or null), email (string or null), "
             . "social_handle (string like @handle), social_platform (\"Instagram\", \"TikTok\", or \"Facebook\"), "

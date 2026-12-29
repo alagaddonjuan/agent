@@ -771,4 +771,66 @@ class ValtoraPhaseThreeTest extends TestCase
         $this->assertStringContainsString('Safari', $log->details);
         $this->assertStringContainsString('IP ', $log->details);
     }
+
+    public function test_social_search_timeout_returns_clean_warning_and_never_creates_sandbox_leads(): void
+    {
+        \App\Models\PlatformSetting::current()->update([
+            'google_places_api_key' => null,
+            'gemini_api_key' => 'fake-engine-social-timeout',
+        ]);
+
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response(['error' => 'timeout'], 504),
+        ]);
+
+        $res = app(\App\Services\LeadDiscoveryService::class)
+            ->discoverForTenant($social, 'wig vendor', 'Lagos, Nigeria', 10, 'social');
+
+        $this->assertEquals('social_search', $res['engine']);
+        $this->assertEquals('Instagram & TikTok', $res['engine_label']);
+        $this->assertEquals(0, $res['created']);
+        $this->assertNotEmpty($res['warning'] ?? null);
+        $this->assertStringContainsString('Instagram & TikTok', $res['warning']);
+        $this->assertEquals(0, Lead::where('tenant_id', $social->id)->where('source', 'social_search')->count());
+    }
+
+    public function test_prefetch_websites_batch_includes_social_bio_links_and_fast_batch_skips_extra_fetches(): void
+    {
+        $social = Tenant::where('slug', 'social-commerce')->firstOrFail();
+        $lead = Lead::create([
+            'tenant_id' => $social->id,
+            'name' => 'Zara Luxe',
+            'business_name' => 'Zara Luxe Closet',
+            'phone' => '+2348035550888',
+            'social_handle' => '@zaraluxecloset',
+            'website_url' => 'https://instagram.com/zaraluxecloset',
+            'source' => 'social_search',
+            'stage' => 'discovered',
+            'metadata' => [
+                'social_platform' => 'Instagram',
+                'bio_link' => 'https://zaraluxe.bumpa.shop',
+                'bio_summary' => 'Luxury dresses in Lekki.',
+            ],
+        ]);
+
+        $bumpaHtml = '<html><head><title>Zara Luxe</title><meta name="description" content="Luxury dresses &amp; ready-to-wear fashion in Lekki, Lagos with fast nationwide delivery."><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div class="product-card"><img src="/img/silk-dress.jpg" alt="Silk Midi Dress"><h3>Silk Midi Dress</h3><span>₦48,000</span><button>Buy Now</button></div><p>Shop authentic womenswear directly from Zara Luxe Closet.</p></body></html>';
+
+        Http::fake([
+            'https://zaraluxe.bumpa.shop*' => Http::response($bumpaHtml, 200),
+            'https://instagram.com/*' => Http::response('should not fetch', 500),
+        ]);
+
+        $analyzer = app(ProspectAnalyzerService::class);
+        $prefetched = $analyzer->prefetchWebsitesBatch([$lead]);
+
+        $this->assertArrayHasKey($lead->id, $prefetched);
+        $this->assertStringContainsString('Silk Midi Dress', (string) $prefetched[$lead->id]['html']);
+
+        $asset = $analyzer->buildAssetForLead($social, $lead, null, $prefetched[$lead->id], false, null, true);
+        $this->assertEquals('store_preview', $asset->variant);
+        $this->assertEquals('Silk Midi Dress', $asset->findings['products'][0]['title']);
+        Http::assertSentCount(1);
+    }
 }

@@ -30,6 +30,8 @@ class LeadDiscoveryService
         int $limit = 10,
         string $sourceMode = 'auto'
     ): array {
+        $startedAt = microtime(true);
+        $budgetSeconds = 46.0;
         $limit = max(1, min(20, $limit));
         $sourceMode = $sourceMode === 'social' ? 'social' : 'auto';
         $queries = $tenant->effectiveDiscoveryQueries();
@@ -135,21 +137,26 @@ class LeadDiscoveryService
 
         // Prevent silent fake-lead pollution in live production if search timed out or returned empty
         if (empty($candidates) && $liveSearchAttempted) {
-            $warning = "Live search timed out or returned no matches for \"{$niche}\" in {$city}. Try a smaller batch (5–10) or add a free-tier Google Places API key in Global Settings for instant 20-lead hunts.";
+            $isSocial = $sourceMode === 'social';
+            $engineKey = $isSocial ? 'social_search' : (filled($placesKey) ? 'google_places' : 'live_web_search');
+            $engineName = $isSocial ? 'Instagram & TikTok' : (filled($placesKey) ? 'Google Places' : 'Live Web Search');
+            $warning = $isSocial
+                ? "Instagram & TikTok search timed out or returned no matches for \"{$niche}\" in {$city}. Try a smaller batch (5) or a more specific keyword/city."
+                : "Live search timed out or returned no matches for \"{$niche}\" in {$city}. Try a smaller batch (5–10) or add a free-tier Google Places API key in Global Settings for instant 20-lead hunts.";
 
             Q4iSenderService::recordActivity(
                 tenant: $tenant,
                 category: 'discovery',
                 title: "Lead Hunt Timed Out / Empty: {$niche} in {$city}",
                 details: $warning,
-                channel: filled($placesKey) ? 'google_places' : 'live_web_search',
+                channel: $engineKey,
                 status: 'warning',
-                meta: ['niche' => $niche, 'region' => $city, 'limit' => $limit]
+                meta: ['niche' => $niche, 'region' => $city, 'limit' => $limit, 'source_mode' => $sourceMode]
             );
 
             return [
-                'engine' => filled($placesKey) ? 'google_places' : 'live_web_search',
-                'engine_label' => filled($placesKey) ? 'Google Places' : 'Live Web Search',
+                'engine' => $engineKey,
+                'engine_label' => $engineName,
                 'niche' => $niche,
                 'city' => $city,
                 'query' => "{$niche} · {$city}",
@@ -263,7 +270,11 @@ class LeadDiscoveryService
             $trackLabel = '';
 
             if ($strategy !== 'standard') {
-                $asset = $this->analyzer->buildAssetForLead($tenant, $lead, null, $prefetchedSites[$lead->id] ?? null);
+                $withinBudget = (microtime(true) - $startedAt) < $budgetSeconds;
+                $prefetchPayload = $prefetchedSites[$lead->id]
+                    ?? ($withinBudget ? null : ['html' => null, 'status' => null, 'load_ms' => null, 'effective_url' => null, 'error' => 'budget_exceeded']);
+
+                $asset = $this->analyzer->buildAssetForLead($tenant, $lead, null, $prefetchPayload, false, null, true);
                 $copy = $this->analyzer->buildOutreachCopy($tenant, $lead, $asset);
                 $fallbackUrl = $asset->publicUrl();
                 $emailSubject = $copy['email_subject'];

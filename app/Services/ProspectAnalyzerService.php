@@ -86,7 +86,7 @@ class ProspectAnalyzerService
     }
 
     /**
-     * Concurrently prefetch safe public websites for a batch of leads (strict 5s timeout each).
+     * Concurrently prefetch safe public websites AND non-social bio-links for a batch of leads (strict 4s timeout each).
      *
      * @param  array<int, Lead>  $leads
      * @return array<int, array{html: ?string, status: ?int, load_ms: ?int, effective_url: ?string, error: ?string}>
@@ -95,8 +95,18 @@ class ProspectAnalyzerService
     {
         $targets = [];
         foreach ($leads as $lead) {
+            $candidate = null;
             if ($this->isSafePublicUrl($lead->website_url) && !$this->isSocialNetworkUrl($lead->website_url)) {
-                $targets[$lead->id] = trim((string) $lead->website_url);
+                $candidate = trim((string) $lead->website_url);
+            } else {
+                $bioLink = trim((string) ($lead->metadata['bio_link'] ?? ''));
+                if ($bioLink !== '' && $this->isSafePublicUrl($bioLink) && !$this->isSocialNetworkUrl($bioLink)) {
+                    $candidate = $bioLink;
+                }
+            }
+
+            if ($candidate !== null) {
+                $targets[$lead->id] = $candidate;
             }
         }
 
@@ -111,8 +121,8 @@ class ProspectAnalyzerService
             $responses = Http::pool(function (Pool $pool) use ($targets) {
                 foreach ($targets as $leadId => $url) {
                     $pool->as((string) $leadId)
-                        ->timeout(5)
-                        ->connectTimeout(3)
+                        ->timeout(4)
+                        ->connectTimeout(2)
                         ->withHeaders([
                             'User-Agent' => self::BROWSER_UA,
                             'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -624,7 +634,7 @@ class ProspectAnalyzerService
      * Pull up to 6 real products & high-res photos directly from a Shopify store's public JSON endpoints,
      * falling back to /collections/all HTML DOM scraping if /products.json is disabled.
      */
-    protected function fetchShopifyProducts(string $baseUrl, ?string $currencySymbol = null, ?string $storeLogo = null): array
+    protected function fetchShopifyProducts(string $baseUrl, ?string $currencySymbol = null, ?string $storeLogo = null, bool $fastBatch = false): array
     {
         $origins = $this->candidateOrigins($baseUrl);
         if (empty($origins)) {
@@ -632,9 +642,12 @@ class ProspectAnalyzerService
         }
 
         $sym = $currencySymbol ?: '₦';
-        $paths = ['/products.json?limit=6', '/collections/all/products.json?limit=6'];
+        $targetOrigins = $fastBatch ? [$origins[0]] : $origins;
+        $paths = $fastBatch ? ['/products.json?limit=6'] : ['/products.json?limit=6', '/collections/all/products.json?limit=6'];
+        $timeout = $fastBatch ? 2.5 : 6;
+        $connectTimeout = $fastBatch ? 2 : 4;
 
-        foreach ($origins as $origin) {
+        foreach ($targetOrigins as $origin) {
             foreach ($paths as $path) {
                 $endpoint = $origin . $path;
                 if (!$this->isSafePublicUrl($endpoint)) {
@@ -642,7 +655,7 @@ class ProspectAnalyzerService
                 }
 
                 try {
-                    $res = Http::timeout(6)->connectTimeout(4)
+                    $res = Http::timeout($timeout)->connectTimeout($connectTimeout)
                         ->withHeaders([
                             'User-Agent' => self::BROWSER_UA,
                             'Accept' => 'application/json',
@@ -690,6 +703,10 @@ class ProspectAnalyzerService
                     continue;
                 }
             }
+        }
+
+        if ($fastBatch) {
+            return [];
         }
 
         // Fallback: scrape /collections/all HTML directly when Shopify JSON endpoints are disabled
@@ -744,7 +761,7 @@ class ProspectAnalyzerService
     /**
      * Pull up to 6 real products & photos directly from a WooCommerce store's public Store API.
      */
-    protected function fetchWooProducts(string $baseUrl): array
+    protected function fetchWooProducts(string $baseUrl, bool $fastBatch = false): array
     {
         $parts = parse_url(trim($baseUrl));
         $host = $parts['host'] ?? '';
@@ -756,8 +773,11 @@ class ProspectAnalyzerService
             return [];
         }
 
+        $timeout = $fastBatch ? 2.5 : 6;
+        $connectTimeout = $fastBatch ? 2 : 4;
+
         try {
-            $res = Http::timeout(6)->connectTimeout(4)
+            $res = Http::timeout($timeout)->connectTimeout($connectTimeout)
                 ->withHeaders([
                     'User-Agent' => self::BROWSER_UA,
                     'Accept' => 'application/json',
@@ -964,8 +984,13 @@ class ProspectAnalyzerService
      * Build a structured social-selling analysis for Instagram, TikTok & Facebook accounts
      * using pre-extracted search metadata, optional live Google Search lookup, and bio-link scanning.
      */
-    public function buildSocialAnalysis(Tenant $tenant, Lead $lead, bool $allowLiveLookup = false): array
-    {
+    public function buildSocialAnalysis(
+        Tenant $tenant,
+        Lead $lead,
+        bool $allowLiveLookup = false,
+        ?array $prefetchedBio = null,
+        bool $allowBioFetch = true
+    ): array {
         $meta = $lead->metadata ?? [];
         $platform = trim((string) ($meta['social_platform'] ?? ''));
         if ($platform === '') {
@@ -1014,10 +1039,15 @@ class ProspectAnalyzerService
 
         $bioScan = null;
         if ($bioLink && $this->isSafePublicUrl($bioLink)) {
-            $fetched = $this->fetchSingleWebsite($bioLink);
-            $bioScan = $this->inspectHtml($fetched['html'] ?? null, $bioLink, $fetched['status'] ?? null, $fetched['load_ms'] ?? null);
-            if (empty($products) && !empty($bioScan['products'])) {
-                $products = $bioScan['products'];
+            $fetched = $prefetchedBio;
+            if ($fetched === null && $allowBioFetch) {
+                $fetched = $this->fetchSingleWebsite($bioLink);
+            }
+            if (is_array($fetched) && !empty($fetched['html'])) {
+                $bioScan = $this->inspectHtml($fetched['html'] ?? null, $fetched['effective_url'] ?? $bioLink, $fetched['status'] ?? null, $fetched['load_ms'] ?? null);
+                if (empty($products) && !empty($bioScan['products'])) {
+                    $products = $bioScan['products'];
+                }
             }
         }
 
@@ -1105,14 +1135,15 @@ class ProspectAnalyzerService
         ?string $forcedVariant = null,
         ?array $prefetched = null,
         bool $allowLiveSocialLookup = false,
-        ?ProspectAsset $existingAsset = null
+        ?ProspectAsset $existingAsset = null,
+        bool $fastBatch = false
     ): ProspectAsset {
         $isSocialLead = $this->isSocialNetworkUrl($lead->website_url)
             || (!$lead->website_url && filled($lead->social_handle))
             || in_array((string) $lead->source, ['instagram_signal', 'tiktok_signal', 'social_search'], true);
 
         if ($isSocialLead && ($prefetched === null || empty($prefetched['html']))) {
-            $analysis = $this->buildSocialAnalysis($tenant, $lead, $allowLiveSocialLookup);
+            $analysis = $this->buildSocialAnalysis($tenant, $lead, $allowLiveSocialLookup, $prefetched, !$fastBatch);
         } else {
             $scan = $prefetched;
             if ($scan === null && filled($lead->website_url) && !$this->isSocialNetworkUrl($lead->website_url)) {
@@ -1145,20 +1176,20 @@ class ProspectAnalyzerService
                     || str_contains($htmlLower, '/products/');
 
                 if ($looksShopify) {
-                    $apiProducts = $this->fetchShopifyProducts((string) $effectiveUrl, $currencySym, $analysis['store_logo'] ?? null);
+                    $apiProducts = $this->fetchShopifyProducts((string) $effectiveUrl, $currencySym, $analysis['store_logo'] ?? null, $fastBatch);
                     if (!empty($apiProducts) && $analysis['platform'] === 'Website') {
                         $analysis['platform'] = 'Shopify';
                     }
                 }
 
                 if (empty($apiProducts) && (str_contains($platformLower, 'woocommerce') || str_contains($platformLower, 'wordpress'))) {
-                    $apiProducts = $this->fetchWooProducts((string) $effectiveUrl);
+                    $apiProducts = $this->fetchWooProducts((string) $effectiveUrl, $fastBatch);
                     if (!empty($apiProducts) && $analysis['platform'] === 'WordPress') {
                         $analysis['platform'] = 'WooCommerce';
                     }
                 }
 
-                if (empty($apiProducts) && count($analysis['products'] ?? []) < 2 && $rawHtml !== '') {
+                if (!$fastBatch && empty($apiProducts) && count($analysis['products'] ?? []) < 2 && $rawHtml !== '') {
                     $catalogUrl = $this->discoverCatalogUrl($rawHtml, (string) $effectiveUrl);
                     if ($catalogUrl) {
                         $catScan = $this->fetchSingleWebsite($catalogUrl, 6);
